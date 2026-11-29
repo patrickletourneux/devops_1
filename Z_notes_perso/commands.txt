@@ -1,0 +1,20 @@
+vagrant up
+vagrant halt -f
+vagrant destroy -f
+vagrant status
+
+vagrant ssh
+    exit
+    ctrl D
+
+
+
+
+
+sudo su
+    exit
+sudo su bender
+    exit
+
+getent passwd bender
+getent group developers

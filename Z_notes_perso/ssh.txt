@@ -1,0 +1,2 @@
+C:\Users\Patrick\.ssh
+passphrase dftd : patrick // ne pas faire en prod, la c est juste pour me former

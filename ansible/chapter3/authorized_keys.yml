@@ -1,0 +1,5 @@
+- name: Set authorized key file from local user
+  authorized_key:
+    user: bender 
+    state: present
+    key: "{{ dftd_public_key }}"
