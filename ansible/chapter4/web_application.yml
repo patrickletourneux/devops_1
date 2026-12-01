@@ -9,7 +9,7 @@
 
 - name: Copy Flask Sample Application
   copy:
-    src: "../ansible/chapter4/{{ item }}"
+    src: "{{ playbook_dir }}/chapter4/{{ item }}"
     dest: "/opt/engineering/{{ item }}"
     group: developers
     mode: '0750'
@@ -19,7 +19,7 @@
 
 - name: Copy systemd Unit file for Greeting
   copy:
-    src: "../ansible/chapter4/greeting.service"
+    src: "{{ playbook_dir }}/chapter4/greeting.service"
     dest: "/etc/systemd/system/greeting.service"
 
 - name: Start and enable Greeting Application

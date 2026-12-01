@@ -23,7 +23,10 @@ module
     authorized_key
     blockinfile
     service
+    systemd
+    set_fact
 
 opion dans une task
 option
     notify
+    loop
