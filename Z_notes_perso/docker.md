@@ -38,3 +38,50 @@ Daemon + CLI → Registry → Dockerfile → Image → Conteneur → Ports / Vol
 - Les ports, volumes et réseaux se configurent **au moment** du `docker run`, pas après.
 - Le Dockerfile est inutile si vous utilisez une image toute prête, comme `nginx` ou `postgres`.
 - Pour publier votre image, vous revenez au registry avec `docker push`.
+
+
+## Sous le capot : namespaces et cgroups
+
+Ce sont deux fonctions du **noyau Linux** sur lesquelles reposent les conteneurs. Docker les configure au moment du `docker run`.
+
+### Namespaces : ce que le conteneur peut voir
+
+| Namespace | Ce qu'il isole |
+|---|---|
+| `pid` | Les processus (le premier du conteneur a le PID 1) |
+| `net` | Les interfaces réseau, adresses IP et ports |
+| `mnt` | Les points de montage, donc l'arborescence de fichiers visible |
+| `uts` | Le nom d'hôte |
+| `ipc` | La communication entre processus (mémoire partagée, files de messages) |
+| `user` | Les identifiants d'utilisateurs (root dans le conteneur peut être un utilisateur ordinaire sur l'hôte ; non activé par défaut dans Docker) |
+| `cgroup` | La vue de la hiérarchie des cgroups |
+
+### Cgroups (*control groups*) : ce que le conteneur peut consommer
+
+Ils limitent et mesurent les ressources d'un groupe de processus : CPU, mémoire, accès disque, nombre de processus.
+
+```bash
+docker run -d --memory=512m --cpus=1 --pids-limit=100 nginx
+```
+
+Le conteneur est limité à 512 Mo de RAM, l'équivalent d'un cœur et 100 processus. S'il dépasse sa limite de mémoire et que celle-ci ne peut pas être libérée, le noyau tue un de ses processus (*OOM kill*). Sans ces options, il n'y a généralement pas de limite.
+
+### En résumé
+
+```
+Conteneur = processus + namespaces (isolation) + cgroups (limites) + système de fichiers de l'image
+```
+
+The main point to remember is that namespaces limit what you can see,
+while cgroups limit what you can use. Without these features, containers
+would not be secure or useful.
+
+Un conteneur est un processus ordinaire de l'hôte, isolé et limité. Comme le noyau est partagé, l'isolation est moins forte que celle d'une machine virtuelle. Docker la renforce avec les *capabilities*, *seccomp*, AppArmor ou SELinux.
+
+## links
+registry
+https://hub.docker.com/search?type=image
+
+docker file 
+https://docs.docker.com/reference/dockerfile
+
