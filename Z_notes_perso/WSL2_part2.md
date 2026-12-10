@@ -1,13 +1,13 @@
 
-# WSL2 (Windows Subsystem for Linux, version 2)
-Comme je suis sous windows, j utilise WSL2 pour me retrouver dans un env linux sans virtualbox
-
-
 # commands
 minikube start
 eval $(minikube -p minikube docker-env)  #  redirige docker ps sur le deamon de minikube
 
 minikube stop
+
+
+# WSL2 (Windows Subsystem for Linux, version 2)
+Comme je suis sous windows, j utilise WSL2 pour me retrouver dans un env linux sans virtualbox
 
 # Cluster Kubernetes sous Windows (WSL2 + Minikube)
 

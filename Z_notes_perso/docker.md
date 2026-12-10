@@ -1,5 +1,6 @@
 # dans terminal wsl2
 docker build -t dftd/telnet-server:v1 .
+docker images
 docker run -p 2323:2323 -d --name telnet-server dftd/telnet-server:v1
 docker container ls -f name=telnet-server
 docker container stop telnet-server
@@ -11,6 +12,7 @@ docker inspect telnet-server
 docker history dftd/telnet-server:v1
 docker stats --no-stream telnet-server
 docker logs telnet-server
+
 
 
 # Docker : les termes dans l'ordre
