@@ -1,16 +1,28 @@
-apiVersion: skaffold/v2beta19
+apiVersion: skaffold/v4beta14
 kind: Config
 build:
-  local: {}
   artifacts:
-  - image: dftd/telnet-server
-test:
-- image: dftd/telnet-server
-  custom:
-  - command: go test ./... -v
-  structureTests:
-  - ./container-tests/command-and-metadata-test.yaml
-deploy:
-  kubectl:
-    manifests:
+    - image: dftd/telnet-server
+      hooks:
+        after:
+        - command:
+          - sh
+          - -c
+          - |
+            NAME=${SKAFFOLD_IMAGE%:*}
+            ID=$(docker image inspect -f '{{.Id}}' "$SKAFFOLD_IMAGE" | sed 's/^sha256://')
+            docker tag "$SKAFFOLD_IMAGE" "$NAME:$ID"
+            minikube image load "$NAME:$ID"
+  local:
+    push: false
+# test:
+#   - image: dftd/telnet-server
+#     custom:
+#       - command: go test ./... -v
+#     structureTests:
+#       - ./container-tests/command-and-metadata-test.yaml
+manifests:
+  rawYaml:
     - kubernetes/*
+deploy:
+  kubectl: {}

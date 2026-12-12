@@ -2,6 +2,8 @@
 
 ## Commandes
 
+
+
 ```bash
 minikube kubectl cluster-info
 
@@ -16,6 +18,7 @@ minikube kubectl -- delete pod <telnet-server-775769766-2bmd5> # delete a pod
 minikube kubectl -- get services -l app=telnet-server    # see services
 
 minikube tunnel # expose your LoadBalancer
+
 Service outside the Kubernetes cluster.
 
 minikube kubectl -- get services telnet-server # get the new external IP address and port for the LoadBalancer Service

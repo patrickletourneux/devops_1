@@ -1,10 +1,14 @@
 
-# commands
+# commands a faire a chaque fois
 minikube start
 eval $(minikube -p minikube docker-env)  #  redirige docker ps sur le deamon de minikube
+minikube tunnel
+
+puis
 
 minikube stop
 
+skaffold dev --cleanup=false --kube-context minikube-local
 
 # WSL2 (Windows Subsystem for Linux, version 2)
 Comme je suis sous windows, j utilise WSL2 pour me retrouver dans un env linux sans virtualbox
