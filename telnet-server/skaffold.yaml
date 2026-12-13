@@ -15,12 +15,12 @@ build:
             minikube image load "$NAME:$ID"
   local:
     push: false
-# test:
-#   - image: dftd/telnet-server
-#     custom:
-#       - command: go test ./... -v
-#     structureTests:
-#       - ./container-tests/command-and-metadata-test.yaml
+test:
+  - image: dftd/telnet-server
+    custom:
+      - command: go test ./... -v
+    structureTests:
+      - ./container-tests/command-and-metadata-test.yaml
 manifests:
   rawYaml:
     - kubernetes/*

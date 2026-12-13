@@ -31,6 +31,8 @@ minikube kubectl -- scale deployment telnet-server --replicas=3
 minikube kubectl -- logs <telnet-server-775769766-rdg5w>
 minikube kubectl -- logs -l app=telnet-server --all-containers=true --prefix=true
 
+minikube kubectl -- rollout history deployment telnet-server
+
 ```
 ## manifeste
 

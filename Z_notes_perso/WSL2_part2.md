@@ -8,7 +8,13 @@ puis
 
 minikube stop
 
-skaffold dev --cleanup=false --kube-context minikube-local
+ skaffold dev --cleanup=false --kube-context minikube-local --trigger=polling  # polling car fichiers sous windows , lien mal fait
+
+puis test
+minikube kubectl -- get services telnet-server # recup EXTERNAL-IP et PORT
+puis
+telnet  127.0.0.1 2323
+
 
 # WSL2 (Windows Subsystem for Linux, version 2)
 Comme je suis sous windows, j utilise WSL2 pour me retrouver dans un env linux sans virtualbox
