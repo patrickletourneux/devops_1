@@ -1,4 +1,3 @@
-# Prometheus, Alertmanager, and Grafana.
 
 minikube kubectl -- apply -R -f monitoring/ # lance monitoring manifests
 
@@ -6,6 +5,17 @@ minikube -n monitoring service grafana-service  # lance grafana, donne url du da
 minikube -n monitoring service alertmanager-service # lance alertmanagr, donne url alertmanager
 minikube -n monitoring service prometheus-service   # lance prometheus, donne url prometheus
 minikube kubectl -- get cronjobs.batch -l app=bbs-warrior # see cron job
+
+# Prometheus, Alertmanager, and Grafana.
+* Prometheus is a metric collection application that queries metric data with its powerful
+built-in query language. It can set alerts for those metrics as well. If
+a collected metric crosses a set threshold, Prometheus sends an alert to
+* Alertmanager, which takes the alerts from Prometheus and decides where to
+route them based on some criteria that are user configurable. The routes are
+usually notifications. 
+* Grafana provides an easy-to-use interface to create and
+view dashboards and graphs from the data Prometheus provides.
+
 
 # pattern The Golden Signals are
 latency, traffic, errors, and saturation.
