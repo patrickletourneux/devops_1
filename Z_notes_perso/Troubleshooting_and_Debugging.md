@@ -33,4 +33,40 @@ to narrow down the results and show only the top-10 hosts sorted by most
 memory.
 
 # Scenario: High iowait
+
+`iostat -xz 1 20` # reports CPU and I/O stats for devices, so
+it’s a great tool to help you determine whether your system is experiencing
+any iowait.
+
+`sudo iotop -oPab` # displays I/O usage in a top-like format. Not only does
+it provide an overview of I/O on the host, but it lets you drill down to the
+process level to locate any processes that might be causing a lot of disk I/O.
+
+# Scenario: Hostname Resolution Failure  (DNS resolution failure)
+
+resolv.conf
+`resolvectl status` # details about the uplink DNS servers
+currently in use.
+
+`resolvectl dns`  # To see what DNS servers the resolver points to upstream, enter the
+following command:
+
+`dig google.com` # command line tool queries DNS servers and displays the results.
+
+# Scenario: Out of Disk Space
+`df` # displays the free disk space on all the mounted filesystems on a host. It has multiple options, but the -h flag (for human-readable) is
+probably all you’ll need
+
+`find` # searches the filesystem for directories and files, and you can filter it to narrow down the search by looking for files that match only certain criteria or a specific directory. You can also locate files by their sizes
+on disk.
+`sudo find / -type f -size +100M -exec du -ah {} + | sort -hr | head`
+
+`lsof` # to list open files on a host. Files on a Linux host can be regular files, directories, or sockets, to name just a few. You can search for files owned by a particular process or by a specific user.
+You’ll use lsof, which requires elevated privileges, to find the process writing to the /var/log/php7.2-fpm.log file
+`sudo lsof /var/log/php7.2-fpm.log`
+
+`logrotate`
+
+# Scenario: Connection Refused
+
 TO CONTINU
