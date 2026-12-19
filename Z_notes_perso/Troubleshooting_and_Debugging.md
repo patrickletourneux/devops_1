@@ -69,4 +69,17 @@ You’ll use lsof, which requires elevated privileges, to find the process writi
 
 # Scenario: Connection Refused
 
-TO CONTINU
+`Failed to connect to api.smith.lab port 8080: Connection refused`
+
+`curl` # to check whether a web server is responding to requests
+or just want to fetch some data or a file, turn to the curl command.
+
+`ss`  or `netstat`(legacy) # (socket statistics) command is used to dump socket information on
+a host.
+`sudo ss -l -n -p | grep 8080`
+
+`tcpdump` # verify network traffic on a host 
+`sudo tcpdump -ni any tcp port 8080`
+
+# Searching Logs
+CONTINU page 142
