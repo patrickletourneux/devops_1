@@ -82,4 +82,41 @@ a host.
 `sudo tcpdump -ni any tcp port 8080`
 
 # Searching Logs
-CONTINU page 142
+
+`/var/log/syslog` # The syslog file contains general global system messages for the Linux OS.
+
+`/var/log/auth.log` # file contains information regarding authorization and authentication
+events.
+
+`/var/log/kern.log` # The kern.log is a good place to look for Linux kernel messages, such as hardwareissues or general information related to the Linux kernel.
+
+`/var/log/dmesg` # The dmesg log contains bootup messages from the host since last boot time.
+These messages can be anything from a USB device being recognized to a
+possible SYN packet flood attack.
+
+`journalctl`  # On a host that is using systemd, all of these common logs are stored in a
+single binary stream called a journal, which is orchestrated by the journald
+daemon.
+`sudo journalctl -r` 
+`sudo journalctl -r --since "2 hours ago"`
+`sudo journalctl -r -u ssh`
+`sudo journalctl -r -u ssh -p err`  
+`sudo journalctl -r -u ssh -g "session opened"`
+
+# Parsing Logs
+
+`grep` # command allows you to search for a pattern quickly
+`grep "10.0.2.33" /var/log/syslog` 
+`grep "user NOT in sudoers" /var/log/auth.log`
+`grep -B 5 "user NOT in sudoers" /var/log/auth.log`
+
+`awk` # command can search for specific patterns like grep does, but it can
+also filter out information from any column.
+`sudo awk '{print $2}' /var/log/auth.log`
+
+# Probing Processes
+
+`strace` # command traces system calls and signals, allowing you to attach
+to a process and gain valuable knowledge in real time
+`sudo strace -s 128 -p 19419`
+`sudo strace -p 28485 -c`  
