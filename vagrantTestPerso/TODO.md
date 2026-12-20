@@ -1,0 +1,203 @@
+# TODO : déployer le front et le back dans Docker, dans la VM testperso
+
+Ce document décrit toutes les étapes du projet (0 à 7) pour un agent qui reprend le travail
+sans l'historique de la conversation : les étapes 0 à 2 sont faites, il reste les étapes 3 à 7.
+Tous les chemins sont relatifs à `vagrantTestPerso/`.
+
+## Avancement
+
+- [x] Étape 0 : prérequis Windows (Hyper-V désactivé, ancienne VM détruite)
+- [x] Étape 1 : Vagrantfile (Ubuntu 24.04 + provisioning Ansible)
+- [x] Étape 2 : Ansible, installation de Docker (exécuté et vérifié)
+- [ ] Étape 3 : Dockerfile du back
+- [ ] Étape 4 : Dockerfile du front + conf nginx
+- [ ] Étape 5 : docker-compose.yml
+- [ ] Étape 6 : lancement de l'app par Ansible
+- [ ] Étape 7 : fins de ligne + vérification de bout en bout
+
+## Objectif
+
+Faire tourner le front (React, servi par nginx) et le back (Node/Express) dans des
+conteneurs Docker, dans la VM Vagrant `testperso`, et y accéder depuis un navigateur
+de l'hôte Windows :
+
+- front : <http://192.168.56.11> (page « hello i am frontend » avec un bouton qui appelle le back)
+- back : <http://192.168.56.11:3000> (répond « hello i am backend »)
+
+```text
+Navigateur Windows
+   ├─ http://192.168.56.11        → conteneur front (nginx :80)
+   │                                  /       → app React (dist/)
+   │                                  /api/   → proxy vers back:3000 (préfixe /api retiré)
+   └─ http://192.168.56.11:3000   → conteneur back (node :3000)
+```
+
+Choix déjà validés par l'utilisateur : front en **nginx** (build de prod, pas Vite dev),
+provisioning par **Ansible**, VM en **Ubuntu 24.04**.
+
+## État actuel (étapes 0 à 2 faites)
+
+| Élément | Fichier | État |
+| --- | --- | --- |
+| VM | `Vagrantfile` | Box `bento/ubuntu-24.04`, IP privée `192.168.56.11`, 4 Go, 2 CPU, `vb.gui = true`. Provisioning `ansible_local` avec `ansible/playbook.yml`. Le dossier `vagrantTestPerso/` est monté dans la VM sous `/vagrant`. |
+| Ansible | `ansible/playbook.yml` | Importe `tasks/docker.yml`. Commentaires en français. |
+| Ansible | `ansible/tasks/docker.yml` | Installe Docker CE + plugin Compose depuis le dépôt officiel, ajoute `vagrant` au groupe `docker`. Exécuté avec succès : Docker 29.10.2, Compose v5.8.1. |
+| Back | `back/index.js`, `back/package.json`, `back/package-lock.json` | Express 5, ESM (`"type": "module"`). `GET /` → `hello i am backend`. Port `process.env.PORT \|\| 3000`. Script `npm start` = `node index.js`. |
+| Front | `front/` (Vite + React) | `src/App.jsx` affiche « hello i am frontend » et un bouton qui fait `fetch('/api/')`. `vite.config.js` a un proxy dev `/api` → `http://localhost:3000` avec réécriture qui retire `/api`. `package-lock.json` présent. Build : `npm run build` → `dist/`. |
+| Dev local Windows | `start.bat`, `stop.bat` | Lancent / arrêtent back (3000) et front Vite (5173) sur Windows. À conserver tels quels. |
+
+### Hyper-V : résolu (pour info, en cas de régression)
+
+Problème rencontré : VirtualBox tournait en mode NEM (Hyper-V actif), le boot de la VM
+se figeait (« Loading essential drivers ») et SSH ne répondait pas.
+Résolu par l'utilisateur : Intégrité de la mémoire désactivée, `hypervisorlaunchtype off`,
+VBS désactivé, puis redémarrage de Windows.
+
+État vérifié : `(Get-CimInstance Win32_ComputerSystem).HypervisorPresent` vaut `False`,
+`VBox.log` indique `HM: HMR3Init: VT-x w/ nested paging...` (plus de `fall back to NEM`),
+et `vagrant ssh` répond.
+
+Si la VM se remet à bloquer au boot (par ex. après une mise à jour Windows ou une
+réactivation de WSL2 / Docker Desktop), revérifier ces deux points en premier.
+
+## Règles à respecter
+
+- Commentaires des fichiers en **français**, explicatifs (l'utilisateur apprend le DevOps).
+- Ne pas modifier le code applicatif (`back/index.js`, `front/src/App.jsx`) : `fetch('/api/')`
+  doit fonctionner tel quel derrière nginx.
+- Ne pas arrêter de processus que l'agent n'a pas lancé lui-même (l'utilisateur peut avoir
+  `npm start` / `npm run dev` ouverts sur les ports 3000 et 5173 sous Windows).
+- Ne pas faire `vagrant destroy` sans l'accord de l'utilisateur.
+- Les `node_modules` présents sous Windows ne doivent jamais entrer dans les images
+  (binaires natifs Windows incompatibles avec Linux) → `.dockerignore`.
+
+---
+
+## Étape 0 : prérequis Windows ✅ FAIT
+
+Fait par l'utilisateur, sur son poste.
+
+- Hyper-V désactivé : `bcdedit /set hypervisorlaunchtype off` (PowerShell admin) puis redémarrage,
+  pour que VirtualBox ait accès à VT-x.
+- Ancienne VM (box `ubuntu/focal64`) détruite avec `vagrant destroy -f`.
+
+Il a aussi fallu désactiver l'Intégrité de la mémoire et VBS (voir « Hyper-V : résolu »).
+Vérifié : l'hyperviseur n'est plus présent et VirtualBox utilise VT-x.
+
+## Étape 1 : Vagrantfile ✅ FAIT
+
+Fichier : `Vagrantfile` (commentaires en français).
+
+- Box `bento/ubuntu-24.04` (pas de box VirtualBox officielle Canonical pour la 24.04).
+- Hostname et nom VirtualBox `testperso`, `boot_timeout` 300 s.
+- Réseau privé host-only, IP fixe `192.168.56.11` (`192.168.56.10` est pris par la VM `dftd`
+  du dossier `../vagrant/`).
+- VirtualBox : 4 Go de RAM, 2 CPU, `vb.gui = true`.
+- Provisioning `ansible_local` (Ansible installé et exécuté dans la VM, car il ne tourne pas
+  nativement sous Windows) avec `ansible/playbook.yml`, chemin relatif à `/vagrant`.
+
+Vérifié : `vagrant validate` passe ; la VM démarre en Ubuntu 24.04.3 LTS (noyau 6.8) et
+`vagrant ssh` répond.
+
+## Étape 2 : Ansible, installation de Docker ✅ FAIT
+
+Fichiers : `ansible/playbook.yml`, `ansible/tasks/docker.yml` (commentaires en français).
+
+- `playbook.yml` : `hosts: all`, `become: true`, importe `tasks/docker.yml`.
+- `tasks/docker.yml`, d'après <https://docs.docker.com/engine/install/ubuntu/> :
+  1. installe `ca-certificates` et `curl` ;
+  2. crée `/etc/apt/keyrings` et y télécharge la clé GPG (`docker.asc`) ;
+  3. ajoute le dépôt `download.docker.com` (release et architecture détectées par Ansible) ;
+  4. installe `docker-ce`, `docker-ce-cli`, `containerd.io`, `docker-buildx-plugin`,
+     `docker-compose-plugin` ;
+  5. démarre le service `docker` et l'active au boot ;
+  6. ajoute l'utilisateur `vagrant` au groupe `docker`.
+
+Vérifié dans la VM : Docker Engine 29.10.2 et Docker Compose v5.8.1 installés,
+l'utilisateur `vagrant` fait partie du groupe `docker` (commande `docker` utilisable sans `sudo`).
+
+## Étape 3 : Dockerfile du back
+
+Créer `back/Dockerfile` et `back/.dockerignore`.
+
+- Image de base `node:22-alpine`.
+- `WORKDIR /app`, copier `package.json` + `package-lock.json` d'abord, `npm ci --omit=dev`
+  (cache des couches), puis copier le reste.
+- `ENV NODE_ENV=production`, `EXPOSE 3000`, `USER node` (ne pas tourner en root),
+  `CMD ["node", "index.js"]`.
+- `.dockerignore` : `node_modules`, `npm-debug.log*`, `.gitignore`, `Dockerfile`, `.dockerignore`.
+
+**Critère de réussite** : `docker build -t testperso-back ./back` passe, et
+`docker run --rm -p 3000:3000 testperso-back` répond `hello i am backend` sur `curl localhost:3000/`.
+
+## Étape 4 : Dockerfile du front + conf nginx
+
+Créer `front/Dockerfile`, `front/nginx.conf`, `front/.dockerignore`.
+
+- Build multi-étapes :
+  1. `FROM node:22-alpine AS build` : `WORKDIR /app`, copier `package.json` +
+     `package-lock.json`, `npm ci`, copier le reste, `npm run build` → `/app/dist`.
+  2. `FROM nginx:alpine` : copier `/app/dist` dans `/usr/share/nginx/html` et
+     `nginx.conf` dans `/etc/nginx/conf.d/default.conf`. `EXPOSE 80`.
+- `nginx.conf` (un seul bloc `server`, `listen 80`) :
+  - `location /` : `root /usr/share/nginx/html; try_files $uri $uri/ /index.html;`
+  - `location /api/` : `proxy_pass http://back:3000/;`. Le `/` final de `proxy_pass` est
+    ce qui retire le préfixe `/api` (équivalent du `rewrite` de `vite.config.js`) :
+    à commenter dans le fichier. Ajouter `proxy_set_header Host $host;` et
+    `proxy_set_header X-Real-IP $remote_addr;`.
+  - `back` est le nom du service Compose (résolu par le DNS interne de Docker).
+- `.dockerignore` : `node_modules`, `dist`, `npm-debug.log*`, `Dockerfile`, `.dockerignore`.
+
+**Critère de réussite** : `docker build -t testperso-front ./front` passe.
+
+## Étape 5 : docker-compose.yml
+
+Créer `docker-compose.yml` à la racine de `vagrantTestPerso/`.
+
+- Service `back` : `build: ./back`, `ports: ["3000:3000"]`, `restart: unless-stopped`.
+- Service `front` : `build: ./front`, `ports: ["80:80"]`, `depends_on: [back]`,
+  `restart: unless-stopped`.
+- Pas de réseau explicite : le réseau par défaut de Compose suffit pour que nginx
+  joigne `back:3000`. L'expliquer en commentaire.
+- Commenter que le port `3000` publié sert uniquement aux tests directs du back et
+  pourra être retiré plus tard (le back ne serait alors joignable que via nginx).
+
+**Critère de réussite** : dans la VM, `cd /vagrant && docker compose up -d --build`
+démarre les deux conteneurs ; `curl localhost/`, `curl localhost/api/` et
+`curl localhost:3000/` répondent correctement.
+
+## Étape 6 : lancement de l'app par Ansible
+
+Créer `ansible/tasks/app.yml` et l'importer dans `ansible/playbook.yml` **après**
+`tasks/docker.yml` (avec un commentaire « Étape 6 »).
+
+- Tâche `ansible.builtin.command: docker compose up -d --build` avec `chdir: /vagrant`.
+  (Choix volontairement simple ; le module `community.docker.docker_compose_v2` est
+  une évolution possible, ne pas l'utiliser maintenant.)
+- La commande n'est pas idempotente au sens Ansible : mettre `changed_when` de façon
+  raisonnable (par ex. `changed_when: "'Started' in result.stderr or 'Recreated' in result.stderr"`
+  après `register: result`), et le commenter.
+- Résultat attendu : `vagrant up` (ou `vagrant provision`) crée la VM, installe Docker
+  et démarre l'app ; après une modif du code, `vagrant provision` reconstruit les images.
+
+## Étape 7 : fins de ligne + vérification de bout en bout
+
+- Créer `vagrantTestPerso/.gitattributes` pour forcer LF sur les fichiers lus dans la VM
+  ou les conteneurs : `*.sh`, `*.yml`, `*.yaml`, `*.conf`, `Dockerfile`, `Vagrantfile`
+  → `text eol=lf`. Garder `*.bat text eol=crlf`.
+- Vérifier :
+  1. `vagrant reload --provision` (ou `vagrant up` si la VM est arrêtée) se termine sans erreur.
+  2. `vagrant ssh -c "docker version && docker compose version && docker ps"` montre
+     les conteneurs `front` et `back` en état `Up`.
+  3. Depuis Windows : `curl http://192.168.56.11/` renvoie le HTML de l'app,
+     `curl http://192.168.56.11/api/` et `curl http://192.168.56.11:3000/` renvoient
+     `hello i am backend`.
+  4. Indiquer à l'utilisateur d'ouvrir <http://192.168.56.11> dans son navigateur et de
+     cliquer sur « Tester le backend ».
+- Rendre compte honnêtement de ce qui a été testé et de ce qui ne l'a pas été.
+
+## Évolutions possibles (hors périmètre, ne pas faire sans demande)
+
+- Retirer la publication du port 3000 (back joignable uniquement via nginx).
+- Passer à `community.docker.docker_compose_v2`.
+- Ajouter un `healthcheck` au back et `depends_on: condition: service_healthy` au front.

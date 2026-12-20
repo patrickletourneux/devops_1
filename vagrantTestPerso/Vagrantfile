@@ -1,46 +1,42 @@
 # -*- mode: ruby -*-
 # vi: set ft=ruby :
 
+# VM de test "testperso" : Ubuntu 24.04 + Docker, qui fait tourner le front
+# (nginx) et le back (Express) dans des conteneurs.
+# Depuis le navigateur Windows :
+#   - front : http://192.168.56.11
+#   - back  : http://192.168.56.11:3000
 Vagrant.configure("2") do |config|
-  # Box Ubuntu 20.04 (même box que la VM dftd)
-  config.vm.box = "ubuntu/focal64"
+  # Box Ubuntu 24.04 LTS publiée par Bento (Chef) : Canonical ne publie plus
+  # de box VirtualBox officielle depuis la 24.04.
+  config.vm.box = "bento/ubuntu-24.04"
   config.vm.hostname = "testperso"
 
+  # Laisse jusqu'à 5 min au premier démarrage avant d'abandonner la connexion SSH
   config.vm.boot_timeout = 300
 
-  # Désactiver la vérification automatique des mises à jour de la box
-  # config.vm.box_check_update = false
-
-  # Redirection de port (hôte -> invité), limitée à 127.0.0.1
-  # config.vm.network "forwarded_port", guest: 80, host: 8081, host_ip: "127.0.0.1"
-
-  # Réseau privé host-only (192.168.56.10 est déjà pris par la VM dftd)
+  # Réseau privé "host-only" : la VM est joignable depuis Windows à cette IP
+  # fixe, sans redirection de ports. (192.168.56.10 est pris par la VM dftd.)
   config.vm.network "private_network", ip: "192.168.56.11"
 
-  # Configuration VirtualBox
+  # Le dossier vagrantTestPerso/ (Vagrantfile, front/, back/, ansible/...) est
+  # partagé automatiquement dans la VM sous /vagrant : c'est là que Docker
+  # trouvera le code à construire.
+
+  # Réglages de la VM côté VirtualBox
   config.vm.provider "virtualbox" do |vb|
-    vb.gui = true  # active gui
-    vb.memory = "2048"
+    vb.name = "testperso"  # nom affiché dans VirtualBox
+    vb.gui = true          # affiche la console de la VM (mettre false pour la cacher)
+    vb.memory = "4096"     # 4 Go : marge pour Docker et le build npm du front
     vb.cpus = 2
-    vb.name = "testperso"
-    vb.customize ["modifyvm", :id, "--uart1", "0x3F8", "4"]
-    vb.customize ["modifyvm", :id, "--uartmode1", "file", File::NULL]
   end
 
-  # Provisioning shell de base
-  config.vm.provision "shell", inline: <<-SHELL
-    apt-get update
-  SHELL
-
-  # Provisioning Ansible (comme la VM dftd) : décommenter pour l'activer
-  # config.vm.provision "ansible_local" do |ansible|
-  #   ansible.playbook = "/vagrant_ansible/site.yml"
-  #   ansible.compatibility_mode = "2.0"
-  #   ansible.extra_vars = {
-  #     dftd_public_key: File.read(File.expand_path("~/.ssh/dftd.pub")).strip
-  #   }
-  # end
-  #
-  # # needed for windows and ansible-local
-  # config.vm.synced_folder "../ansible", "/vagrant_ansible"
+  # Provisioning avec Ansible exécuté DANS la VM ("ansible_local") :
+  # Ansible ne tourne pas nativement sous Windows, Vagrant l'installe donc
+  # dans la VM puis lance le playbook depuis le dossier partagé /vagrant.
+  # Relancer seulement le provisioning : vagrant provision
+  config.vm.provision "ansible_local" do |ansible|
+    ansible.playbook = "ansible/playbook.yml"  # chemin relatif à /vagrant
+    ansible.compatibility_mode = "2.0"
+  end
 end

@@ -1,0 +1,57 @@
+---
+# Installation de Docker Engine et du plugin Docker Compose depuis le dépôt
+# officiel de Docker (version plus récente que celle des dépôts Ubuntu).
+# Doc : https://docs.docker.com/engine/install/ubuntu/
+
+- name: Installer les prérequis pour ajouter un dépôt apt en HTTPS
+  ansible.builtin.apt:
+    name:
+      - ca-certificates
+      - curl
+    state: present
+    update_cache: true
+
+- name: Créer le dossier des clés apt
+  ansible.builtin.file:
+    path: /etc/apt/keyrings
+    state: directory
+    mode: "0755"
+
+- name: Télécharger la clé GPG du dépôt Docker
+  ansible.builtin.get_url:
+    url: https://download.docker.com/linux/ubuntu/gpg
+    dest: /etc/apt/keyrings/docker.asc
+    mode: "0644"
+
+- name: Ajouter le dépôt apt de Docker
+  ansible.builtin.apt_repository:
+    # ansible_distribution_release = nom de code d'Ubuntu (noble pour la 24.04)
+    repo: >-
+      deb [arch={{ 'arm64' if ansible_architecture == 'aarch64' else 'amd64' }}
+      signed-by=/etc/apt/keyrings/docker.asc]
+      https://download.docker.com/linux/ubuntu {{ ansible_distribution_release }} stable
+    filename: docker
+    state: present
+
+- name: Installer Docker Engine et le plugin Compose
+  ansible.builtin.apt:
+    name:
+      - docker-ce
+      - docker-ce-cli
+      - containerd.io
+      - docker-buildx-plugin
+      - docker-compose-plugin  # fournit la commande "docker compose"
+    state: present
+    update_cache: true
+
+- name: Démarrer Docker et l'activer au démarrage de la VM
+  ansible.builtin.service:
+    name: docker
+    state: started
+    enabled: true
+
+- name: Ajouter l'utilisateur vagrant au groupe docker (docker sans sudo)
+  ansible.builtin.user:
+    name: vagrant
+    groups: docker
+    append: true  # ajoute le groupe sans retirer les autres
