@@ -1,7 +1,7 @@
 # TODO : déployer le front et le back dans Docker, dans la VM testperso
 
 Ce document décrit toutes les étapes du projet (0 à 7) pour un agent qui reprend le travail
-sans l'historique de la conversation : les étapes 0 à 2 sont faites, il reste les étapes 3 à 7.
+sans l'historique de la conversation : les étapes 0 à 3 sont faites, il reste les étapes 4 à 7.
 Tous les chemins sont relatifs à `vagrantTestPerso/`.
 
 ## Avancement
@@ -9,7 +9,7 @@ Tous les chemins sont relatifs à `vagrantTestPerso/`.
 - [x] Étape 0 : prérequis Windows (Hyper-V désactivé, ancienne VM détruite)
 - [x] Étape 1 : Vagrantfile (Ubuntu 24.04 + provisioning Ansible)
 - [x] Étape 2 : Ansible, installation de Docker (exécuté et vérifié)
-- [ ] Étape 3 : Dockerfile du back
+- [x] Étape 3 : Dockerfile du back (image construite et testée)
 - [ ] Étape 4 : Dockerfile du front + conf nginx
 - [ ] Étape 5 : docker-compose.yml
 - [ ] Étape 6 : lancement de l'app par Ansible
@@ -35,7 +35,7 @@ Navigateur Windows
 Choix déjà validés par l'utilisateur : front en **nginx** (build de prod, pas Vite dev),
 provisioning par **Ansible**, VM en **Ubuntu 24.04**.
 
-## État actuel (étapes 0 à 2 faites)
+## État actuel (étapes 0 à 3 faites)
 
 | Élément | Fichier | État |
 | --- | --- | --- |
@@ -43,6 +43,7 @@ provisioning par **Ansible**, VM en **Ubuntu 24.04**.
 | Ansible | `ansible/playbook.yml` | Importe `tasks/docker.yml`. Commentaires en français. |
 | Ansible | `ansible/tasks/docker.yml` | Installe Docker CE + plugin Compose depuis le dépôt officiel, ajoute `vagrant` au groupe `docker`. Exécuté avec succès : Docker 29.10.2, Compose v5.8.1. |
 | Back | `back/index.js`, `back/package.json`, `back/package-lock.json` | Express 5, ESM (`"type": "module"`). `GET /` → `hello i am backend`. Port `process.env.PORT \|\| 3000`. Script `npm start` = `node index.js`. |
+| Back (Docker) | `back/Dockerfile`, `back/.dockerignore` | Image `testperso-back` (`node:22-alpine`, utilisateur `node`, port 3000). |
 | Front | `front/` (Vite + React) | `src/App.jsx` affiche « hello i am frontend » et un bouton qui fait `fetch('/api/')`. `vite.config.js` a un proxy dev `/api` → `http://localhost:3000` avec réécriture qui retire `/api`. `package-lock.json` présent. Build : `npm run build` → `dist/`. |
 | Dev local Windows | `start.bat`, `stop.bat` | Lancent / arrêtent back (3000) et front Vite (5173) sur Windows. À conserver tels quels. |
 
@@ -116,9 +117,9 @@ Fichiers : `ansible/playbook.yml`, `ansible/tasks/docker.yml` (commentaires en f
 Vérifié dans la VM : Docker Engine 29.10.2 et Docker Compose v5.8.1 installés,
 l'utilisateur `vagrant` fait partie du groupe `docker` (commande `docker` utilisable sans `sudo`).
 
-## Étape 3 : Dockerfile du back
+## Étape 3 : Dockerfile du back ✅ FAIT
 
-Créer `back/Dockerfile` et `back/.dockerignore`.
+Fichiers : `back/Dockerfile`, `back/.dockerignore` (commentaires en français).
 
 - Image de base `node:22-alpine`.
 - `WORKDIR /app`, copier `package.json` + `package-lock.json` d'abord, `npm ci --omit=dev`
@@ -127,8 +128,10 @@ Créer `back/Dockerfile` et `back/.dockerignore`.
   `CMD ["node", "index.js"]`.
 - `.dockerignore` : `node_modules`, `npm-debug.log*`, `.gitignore`, `Dockerfile`, `.dockerignore`.
 
-**Critère de réussite** : `docker build -t testperso-back ./back` passe, et
-`docker run --rm -p 3000:3000 testperso-back` répond `hello i am backend` sur `curl localhost:3000/`.
+Vérifié dans la VM : `docker build -t testperso-back /vagrant/back` passe ; le conteneur répond
+`hello i am backend` sur `curl localhost:3000/` (VM) et `curl http://192.168.56.11:3000/` (Windows),
+tourne avec l'utilisateur `node`, et `/app` ne contient aucun des fichiers exclus.
+Le conteneur de test a été supprimé, l'image est restée dans la VM.
 
 ## Étape 4 : Dockerfile du front + conf nginx
 

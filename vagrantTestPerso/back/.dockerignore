@@ -1,0 +1,11 @@
+# Fichiers que "COPY . ." ne doit pas mettre dans l'image.
+
+# Installés sous Windows : des binaires natifs Windows ne marcheraient pas sous
+# Linux. L'image installe ses propres dépendances avec "npm ci".
+node_modules
+npm-debug.log*
+
+# Inutiles à l'exécution de l'application
+.gitignore
+Dockerfile
+.dockerignore
