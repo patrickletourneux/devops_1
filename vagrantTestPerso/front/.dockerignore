@@ -1,0 +1,14 @@
+# Fichiers que "COPY . ." ne doit pas mettre dans l'image.
+
+# Installés sous Windows : leurs binaires natifs (Vite, etc.) ne marcheraient
+# pas sous Linux. L'image installe ses propres dépendances avec "npm ci".
+node_modules
+
+# Résultat d'un build local : l'image refait le sien
+dist
+
+npm-debug.log*
+
+# Inutiles à la construction de l'app
+Dockerfile
+.dockerignore

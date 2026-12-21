@@ -1,7 +1,7 @@
 # TODO : déployer le front et le back dans Docker, dans la VM testperso
 
 Ce document décrit toutes les étapes du projet (0 à 7) pour un agent qui reprend le travail
-sans l'historique de la conversation : les étapes 0 à 3 sont faites, il reste les étapes 4 à 7.
+sans l'historique de la conversation : les étapes 0 à 4 sont faites, il reste les étapes 5 à 7.
 Tous les chemins sont relatifs à `vagrantTestPerso/`.
 
 ## Avancement
@@ -10,7 +10,7 @@ Tous les chemins sont relatifs à `vagrantTestPerso/`.
 - [x] Étape 1 : Vagrantfile (Ubuntu 24.04 + provisioning Ansible)
 - [x] Étape 2 : Ansible, installation de Docker (exécuté et vérifié)
 - [x] Étape 3 : Dockerfile du back (image construite et testée)
-- [ ] Étape 4 : Dockerfile du front + conf nginx
+- [x] Étape 4 : Dockerfile du front + conf nginx (image construite et testée)
 - [ ] Étape 5 : docker-compose.yml
 - [ ] Étape 6 : lancement de l'app par Ansible
 - [ ] Étape 7 : fins de ligne + vérification de bout en bout
@@ -35,7 +35,7 @@ Navigateur Windows
 Choix déjà validés par l'utilisateur : front en **nginx** (build de prod, pas Vite dev),
 provisioning par **Ansible**, VM en **Ubuntu 24.04**.
 
-## État actuel (étapes 0 à 3 faites)
+## État actuel (étapes 0 à 4 faites)
 
 | Élément | Fichier | État |
 | --- | --- | --- |
@@ -45,6 +45,7 @@ provisioning par **Ansible**, VM en **Ubuntu 24.04**.
 | Back | `back/index.js`, `back/package.json`, `back/package-lock.json` | Express 5, ESM (`"type": "module"`). `GET /` → `hello i am backend`. Port `process.env.PORT \|\| 3000`. Script `npm start` = `node index.js`. |
 | Back (Docker) | `back/Dockerfile`, `back/.dockerignore` | Image `testperso-back` (`node:22-alpine`, utilisateur `node`, port 3000). |
 | Front | `front/` (Vite + React) | `src/App.jsx` affiche « hello i am frontend » et un bouton qui fait `fetch('/api/')`. `vite.config.js` a un proxy dev `/api` → `http://localhost:3000` avec réécriture qui retire `/api`. `package-lock.json` présent. Build : `npm run build` → `dist/`. |
+| Front (Docker) | `front/Dockerfile`, `front/nginx.conf`, `front/.dockerignore` | Image `testperso-front` : build Vite (`node:22-alpine`) puis `nginx:alpine`, port 80. nginx transmet `/api/` à `http://back:3000/` et ne démarre pas si le nom `back` est introuvable. |
 | Dev local Windows | `start.bat`, `stop.bat` | Lancent / arrêtent back (3000) et front Vite (5173) sur Windows. À conserver tels quels. |
 
 ### Hyper-V : résolu (pour info, en cas de régression)
@@ -133,9 +134,9 @@ Vérifié dans la VM : `docker build -t testperso-back /vagrant/back` passe ; le
 tourne avec l'utilisateur `node`, et `/app` ne contient aucun des fichiers exclus.
 Le conteneur de test a été supprimé, l'image est restée dans la VM.
 
-## Étape 4 : Dockerfile du front + conf nginx
+## Étape 4 : Dockerfile du front + conf nginx ✅ FAIT
 
-Créer `front/Dockerfile`, `front/nginx.conf`, `front/.dockerignore`.
+Fichiers : `front/Dockerfile`, `front/nginx.conf`, `front/.dockerignore` (commentaires en français).
 
 - Build multi-étapes :
   1. `FROM node:22-alpine AS build` : `WORKDIR /app`, copier `package.json` +
@@ -151,7 +152,11 @@ Créer `front/Dockerfile`, `front/nginx.conf`, `front/.dockerignore`.
   - `back` est le nom du service Compose (résolu par le DNS interne de Docker).
 - `.dockerignore` : `node_modules`, `dist`, `npm-debug.log*`, `Dockerfile`, `.dockerignore`.
 
-**Critère de réussite** : `docker build -t testperso-front ./front` passe.
+Vérifié : `docker build -t testperso-front /vagrant/front` passe dans la VM. Front et back lancés
+sur un réseau Docker temporaire, testés depuis la VM et depuis Windows (`http://192.168.56.11`) :
+`/` renvoie le HTML de l'app et son JS répond 200, `/api/` renvoie `hello i am backend`,
+une adresse inconnue renvoie `index.html`. Conteneurs et réseau de test supprimés, images gardées.
+Pas encore testé : le clic sur le bouton dans un navigateur (étape 7).
 
 ## Étape 5 : docker-compose.yml
 

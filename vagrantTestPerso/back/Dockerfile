@@ -1,7 +1,8 @@
 # Image Docker du back (Node/Express).
 # Construire dans VM : docker build -t testperso-back ./back
 # Lancer dans VM     : docker run --rm -p 3000:3000 testperso-back
-# test dans VM       : curl localhost:3000
+# avec reseau        : docker run -d --name back --network test testperso-back
+#test dans VM       : curl localhost:3000
 # test depuis host   : http://192.168.56.11:3000
 
 # Image de base : Node 22 sur Alpine, une distribution Linux très légère
