@@ -1,7 +1,7 @@
 # TODO : déployer le front et le back dans Docker, dans la VM testperso
 
 Ce document décrit toutes les étapes du projet (0 à 7) pour un agent qui reprend le travail
-sans l'historique de la conversation : les étapes 0 à 4 sont faites, il reste les étapes 5 à 7.
+sans l'historique de la conversation : les étapes 0 à 5 sont faites, il reste les étapes 6 et 7.
 Tous les chemins sont relatifs à `vagrantTestPerso/`.
 
 ## Avancement
@@ -11,7 +11,7 @@ Tous les chemins sont relatifs à `vagrantTestPerso/`.
 - [x] Étape 2 : Ansible, installation de Docker (exécuté et vérifié)
 - [x] Étape 3 : Dockerfile du back (image construite et testée)
 - [x] Étape 4 : Dockerfile du front + conf nginx (image construite et testée)
-- [ ] Étape 5 : docker-compose.yml
+- [x] Étape 5 : docker-compose.yml (app lancée et testée)
 - [ ] Étape 6 : lancement de l'app par Ansible
 - [ ] Étape 7 : fins de ligne + vérification de bout en bout
 
@@ -35,7 +35,7 @@ Navigateur Windows
 Choix déjà validés par l'utilisateur : front en **nginx** (build de prod, pas Vite dev),
 provisioning par **Ansible**, VM en **Ubuntu 24.04**.
 
-## État actuel (étapes 0 à 4 faites)
+## État actuel (étapes 0 à 5 faites)
 
 | Élément | Fichier | État |
 | --- | --- | --- |
@@ -46,6 +46,7 @@ provisioning par **Ansible**, VM en **Ubuntu 24.04**.
 | Back (Docker) | `back/Dockerfile`, `back/.dockerignore` | Image `testperso-back` (`node:22-alpine`, utilisateur `node`, port 3000). |
 | Front | `front/` (Vite + React) | `src/App.jsx` affiche « hello i am frontend » et un bouton qui fait `fetch('/api/')`. `vite.config.js` a un proxy dev `/api` → `http://localhost:3000` avec réécriture qui retire `/api`. `package-lock.json` présent. Build : `npm run build` → `dist/`. |
 | Front (Docker) | `front/Dockerfile`, `front/nginx.conf`, `front/.dockerignore` | Image `testperso-front` : build Vite (`node:22-alpine`) puis `nginx:alpine`, port 80. nginx transmet `/api/` à `http://back:3000/` et ne démarre pas si le nom `back` est introuvable. |
+| Compose | `docker-compose.yml` | Projet `testperso` : services `back` (port 3000) et `front` (port 80, `depends_on: back`), `restart: unless-stopped`, réseau par défaut `testperso_default`. Conteneurs `testperso-back-1` et `testperso-front-1`. Lancement : `cd /vagrant && docker compose up -d --build`. |
 | Dev local Windows | `start.bat`, `stop.bat` | Lancent / arrêtent back (3000) et front Vite (5173) sur Windows. À conserver tels quels. |
 
 ### Hyper-V : résolu (pour info, en cas de régression)
@@ -158,9 +159,12 @@ sur un réseau Docker temporaire, testés depuis la VM et depuis Windows (`http:
 une adresse inconnue renvoie `index.html`. Conteneurs et réseau de test supprimés, images gardées.
 Pas encore testé : le clic sur le bouton dans un navigateur (étape 7).
 
-## Étape 5 : docker-compose.yml
+## Étape 5 : docker-compose.yml ✅ FAIT
 
-Créer `docker-compose.yml` à la racine de `vagrantTestPerso/`.
+Fichier : `docker-compose.yml` à la racine de `vagrantTestPerso/` (commentaires en français).
+
+- `name: testperso` : sans lui, le projet s'appellerait `vagrant` (nom du dossier dans la VM).
+  Les images gardent ainsi les noms `testperso-back` et `testperso-front`.
 
 - Service `back` : `build: ./back`, `ports: ["3000:3000"]`, `restart: unless-stopped`.
 - Service `front` : `build: ./front`, `ports: ["80:80"]`, `depends_on: [back]`,
@@ -170,9 +174,12 @@ Créer `docker-compose.yml` à la racine de `vagrantTestPerso/`.
 - Commenter que le port `3000` publié sert uniquement aux tests directs du back et
   pourra être retiré plus tard (le back ne serait alors joignable que via nginx).
 
-**Critère de réussite** : dans la VM, `cd /vagrant && docker compose up -d --build`
-démarre les deux conteneurs ; `curl localhost/`, `curl localhost/api/` et
-`curl localhost:3000/` répondent correctement.
+Vérifié dans la VM : `docker compose config` valide le fichier ; `docker compose up -d --build`
+construit les deux images, crée le réseau `testperso_default` et démarre `testperso-back-1` puis
+`testperso-front-1` (état `Up`). Depuis la VM et depuis Windows : `/` renvoie le HTML de l'app et
+son JS répond 200, `/api/` et `:3000/` renvoient `hello i am backend`.
+L'app est restée lancée. Pas encore testé : le clic sur le bouton dans un navigateur (étape 7).
+Pour l'étape 6 : la sortie de `docker compose up` contient bien `Started` (utile pour `changed_when`).
 
 ## Étape 6 : lancement de l'app par Ansible
 

@@ -1,0 +1,93 @@
+# =============================================================================
+# docker-compose.yml : lance le front et le back ensemble
+# =============================================================================
+#
+# À quoi sert Compose ?
+# Sans lui, il faut taper plusieurs commandes dans le bon ordre :
+#   docker build ... (x2), docker network create test,
+#   docker run --name back --network test ..., docker run --network test ...
+# Ce fichier décrit tout cela une fois pour toutes : quelles images
+# construire, quels conteneurs lancer, avec quels ports. Une seule commande
+# fait ensuite tout le travail.
+#
+# Commandes (dans la VM, après "vagrant ssh", depuis le dossier de ce fichier) :
+#   cd /vagrant
+#   docker compose up -d --build   construit les images et démarre tout
+#                                  (-d : en arrière-plan ; --build : refait
+#                                  les images, utile après une modif du code)
+#   docker compose ps              état des conteneurs du projet
+#   docker compose logs -f         messages des conteneurs (Ctrl+C pour quitter)
+#   docker compose logs back       messages d'un seul service
+#   docker compose stop            arrête les conteneurs, sans les supprimer
+#   docker compose down            arrête et supprime conteneurs et réseau
+#                                  (les images sont gardées)
+#
+# Tester :
+#   front : http://192.168.56.11         (ou "curl localhost" dans la VM)
+#   back  : http://192.168.56.11:3000    (ou "curl localhost:3000")
+#   back via nginx : http://192.168.56.11/api/
+#
+# Syntaxe YAML : l'indentation (avec des espaces, jamais de tabulations)
+# indique ce qui appartient à quoi. "- " commence un élément de liste.
+# -----------------------------------------------------------------------------
+
+
+# Nom du projet. Sans cette ligne, Compose prendrait le nom du dossier : ici
+# "vagrant", car le projet est monté dans /vagrant dans la VM.
+# Il sert de préfixe à tout ce que Compose crée :
+#   - images : testperso-back, testperso-front (les mêmes noms qu'avec les
+#     "docker build" manuels des étapes 3 et 4 : elles sont remplacées) ;
+#   - conteneurs : testperso-back-1, testperso-front-1 ;
+#   - réseau : testperso_default.
+name: testperso
+
+# Les "services" : les composants de l'application. Chacun donne un ou
+# plusieurs conteneurs lancés à partir de la même image.
+services:
+
+  # --- Le back (Node/Express) ---
+  # Le nom du service, "back", est aussi le nom sous lequel les autres
+  # conteneurs le trouvent : le DNS interne de Docker traduit "back" en adresse
+  # IP du conteneur. C'est ce nom que front/nginx.conf utilise dans
+  # "proxy_pass http://back:3000/". Le renommer casserait donc le front.
+  back:
+    # Dossier qui contient le Dockerfile, relatif à ce fichier.
+    # Équivaut à "docker build ./back".
+    build: ./back
+
+    # Publication des ports : "port de la VM:port du conteneur".
+    # Équivaut à "-p 3000:3000". Toujours entre guillemets : sans eux, YAML
+    # peut lire certaines valeurs avec ":" comme des nombres.
+    # Ce port sert seulement à tester le back directement. Le front n'en a pas
+    # besoin : il joint le back par le réseau interne. On pourra le retirer
+    # plus tard, le back ne sera alors joignable que via nginx (/api/).
+    ports:
+      - "3000:3000"
+
+    # Relance automatique : après un plantage ou un redémarrage de la VM,
+    # Docker relance le conteneur. Sauf si on l'a arrêté volontairement
+    # ("docker compose stop" ou "docker stop").
+    restart: unless-stopped
+
+  # --- Le front (app React servie par nginx) ---
+  front:
+    # Équivaut à "docker build ./front"
+    build: ./front
+
+    # Port 80, le port web par défaut : http://192.168.56.11 suffit, sans
+    # préciser de port dans l'adresse.
+    ports:
+      - "80:80"
+
+    # Démarre le back avant le front. Indispensable ici : nginx s'arrête au
+    # démarrage si le nom "back" n'existe pas encore.
+    # Attention : Compose attend seulement que le conteneur back soit lancé,
+    # pas qu'Express soit prêt à répondre.
+    depends_on:
+      - back
+
+    restart: unless-stopped
+
+# Pas de section "networks" : Compose crée automatiquement un réseau
+# (testperso_default) et y branche tous les services. C'est l'équivalent du
+# "docker network create test" et des "--network test" faits à la main.

@@ -1,11 +1,49 @@
-# Fichiers que "COPY . ." ne doit pas mettre dans l'image.
+# =============================================================================
+# .dockerignore du back : fichiers que Docker doit ignorer
+# =============================================================================
+#
+# À quoi sert ce fichier ?
+# Au lancement de "docker build -t testperso-back /vagrant/back", Docker
+# commence par envoyer tout le dossier back/ au moteur Docker : c'est le
+# "contexte de build". Les instructions COPY du Dockerfile ne peuvent prendre
+# des fichiers que dans ce contexte.
+# Chaque ligne ci-dessous retire du contexte un fichier ou un dossier : il ne
+# sera donc jamais copié dans l'image, même par "COPY . .".
+#
+# C'est le même principe que .gitignore (qui dit à Git quoi ignorer), mais
+# pour Docker. Les deux fichiers sont indépendants : Docker ne lit pas le
+# .gitignore.
+#
+# Syntaxe :
+#   - une ligne = un nom ou un motif, relatif au dossier back/ ;
+#   - "*" remplace n'importe quelle suite de caractères ;
+#   - les lignes qui commencent par "#" sont des commentaires.
+# -----------------------------------------------------------------------------
 
-# Installés sous Windows : des binaires natifs Windows ne marcheraient pas sous
-# Linux. L'image installe ses propres dépendances avec "npm ci".
+
+# --- Dépendances installées sous Windows ---
+# Le plus important. node_modules est créé par "npm install" sous Windows
+# (pour start.bat). Il est lourd, et certains paquets y contiennent des
+# programmes compilés pour Windows, qui ne marcheraient pas dans le
+# conteneur Linux.
+# De toute façon, l'image installe ses propres dépendances, pour Linux, avec
+# "RUN npm ci" dans le Dockerfile.
+# Sans cette ligne, "COPY . ." écraserait ces dépendances Linux par celles
+# de Windows.
 node_modules
+
+# --- Journaux d'erreur de npm ---
+# Fichiers créés quand une commande npm échoue (npm-debug.log,
+# npm-debug.log.1...). Ils ne servent qu'à déboguer sur ton PC.
 npm-debug.log*
 
-# Inutiles à l'exécution de l'application
+# --- Fichiers sans utilité dans l'image ---
+# Ils ne servent pas à faire tourner le back. Les exclure garde l'image
+# propre, et évite de reconstruire la couche "COPY . ." quand seul l'un
+# d'eux change.
 .gitignore
+
+# Docker lit quand même le Dockerfile et ce .dockerignore pour faire le
+# build : ces deux lignes les empêchent seulement d'être copiés DANS l'image.
 Dockerfile
 .dockerignore
