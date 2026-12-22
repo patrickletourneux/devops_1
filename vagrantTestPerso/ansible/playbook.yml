@@ -2,6 +2,8 @@
 # Playbook de provisioning de la VM testperso.
 # Lancé par Vagrant (provisioner "ansible_local") à l'intérieur de la VM.
 # Relancer à la main : vagrant provision
+#   → installe Docker si besoin, puis reconstruit et relance l'app
+#     (à faire après une modification du code du front ou du back).
 - name: Provisioning de la VM testperso
   hosts: all
   become: true  # les tâches tournent en root (sudo)
@@ -9,3 +11,7 @@
   tasks:
     # Étape 2 : installation de Docker Engine + Docker Compose
     - import_tasks: tasks/docker.yml
+
+    # Étape 6 : construction et lancement de l'app (front + back) avec Docker
+    # Compose. Doit venir après docker.yml : Docker doit être installé.
+    - import_tasks: tasks/app.yml

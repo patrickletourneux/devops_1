@@ -1,7 +1,7 @@
 # TODO : déployer le front et le back dans Docker, dans la VM testperso
 
 Ce document décrit toutes les étapes du projet (0 à 7) pour un agent qui reprend le travail
-sans l'historique de la conversation : les étapes 0 à 5 sont faites, il reste les étapes 6 et 7.
+sans l'historique de la conversation : les étapes 0 à 6 sont faites, il reste l'étape 7.
 Tous les chemins sont relatifs à `vagrantTestPerso/`.
 
 ## Avancement
@@ -12,7 +12,7 @@ Tous les chemins sont relatifs à `vagrantTestPerso/`.
 - [x] Étape 3 : Dockerfile du back (image construite et testée)
 - [x] Étape 4 : Dockerfile du front + conf nginx (image construite et testée)
 - [x] Étape 5 : docker-compose.yml (app lancée et testée)
-- [ ] Étape 6 : lancement de l'app par Ansible
+- [x] Étape 6 : lancement de l'app par Ansible (exécuté et vérifié)
 - [ ] Étape 7 : fins de ligne + vérification de bout en bout
 
 ## Objectif
@@ -35,12 +35,13 @@ Navigateur Windows
 Choix déjà validés par l'utilisateur : front en **nginx** (build de prod, pas Vite dev),
 provisioning par **Ansible**, VM en **Ubuntu 24.04**.
 
-## État actuel (étapes 0 à 5 faites)
+## État actuel (étapes 0 à 6 faites)
 
 | Élément | Fichier | État |
 | --- | --- | --- |
 | VM | `Vagrantfile` | Box `bento/ubuntu-24.04`, IP privée `192.168.56.11`, 4 Go, 2 CPU, `vb.gui = true`. Provisioning `ansible_local` avec `ansible/playbook.yml`. Le dossier `vagrantTestPerso/` est monté dans la VM sous `/vagrant`. |
-| Ansible | `ansible/playbook.yml` | Importe `tasks/docker.yml`. Commentaires en français. |
+| Ansible | `ansible/playbook.yml` | Importe `tasks/docker.yml` puis `tasks/app.yml`. Commentaires en français. |
+| Ansible | `ansible/tasks/app.yml` | `docker compose up -d --build` dans `/vagrant`, `changed_when` sur `Started` / `Recreated` dans stderr. `vagrant provision` reconstruit et relance l'app. |
 | Ansible | `ansible/tasks/docker.yml` | Installe Docker CE + plugin Compose depuis le dépôt officiel, ajoute `vagrant` au groupe `docker`. Exécuté avec succès : Docker 29.10.2, Compose v5.8.1. |
 | Back | `back/index.js`, `back/package.json`, `back/package-lock.json` | Express 5, ESM (`"type": "module"`). `GET /` → `hello i am backend`. Port `process.env.PORT \|\| 3000`. Script `npm start` = `node index.js`. |
 | Back (Docker) | `back/Dockerfile`, `back/.dockerignore` | Image `testperso-back` (`node:22-alpine`, utilisateur `node`, port 3000). |
@@ -181,9 +182,11 @@ son JS répond 200, `/api/` et `:3000/` renvoient `hello i am backend`.
 L'app est restée lancée. Pas encore testé : le clic sur le bouton dans un navigateur (étape 7).
 Pour l'étape 6 : la sortie de `docker compose up` contient bien `Started` (utile pour `changed_when`).
 
-## Étape 6 : lancement de l'app par Ansible
+## Étape 6 : lancement de l'app par Ansible ✅ FAIT
 
-Créer `ansible/tasks/app.yml` et l'importer dans `ansible/playbook.yml` **après**
+Fichiers : `ansible/tasks/app.yml` (créé), `ansible/playbook.yml` (import ajouté). Commentaires en français.
+
+`ansible/tasks/app.yml` est importé dans `ansible/playbook.yml` **après**
 `tasks/docker.yml` (avec un commentaire « Étape 6 »).
 
 - Tâche `ansible.builtin.command: docker compose up -d --build` avec `chdir: /vagrant`.
@@ -192,8 +195,19 @@ Créer `ansible/tasks/app.yml` et l'importer dans `ansible/playbook.yml` **aprè
 - La commande n'est pas idempotente au sens Ansible : mettre `changed_when` de façon
   raisonnable (par ex. `changed_when: "'Started' in result.stderr or 'Recreated' in result.stderr"`
   après `register: result`), et le commenter.
-- Résultat attendu : `vagrant up` (ou `vagrant provision`) crée la VM, installe Docker
-  et démarre l'app ; après une modif du code, `vagrant provision` reconstruit les images.
+Vérifié avec `vagrant provision` :
+- app déjà à jour : la tâche est `ok` (`changed=0`), Compose a seulement affiché `Running` ;
+- conteneur front arrêté exprès (`docker compose stop front`) : la tâche est `changed` et le front
+  redémarre ;
+- ensuite, les deux conteneurs sont `Up` ; depuis Windows, `/` renvoie le HTML de l'app,
+  `/api/` et `:3000/` renvoient `hello i am backend`.
+
+Pas testé : `vagrant up` sur une VM neuve (il faudrait `vagrant destroy`), ni la reconstruction
+déclenchée par une modification du code via Ansible (l'utilisateur avait déjà reconstruit le front).
+
+Avertissement Ansible sans gravité, présent avant l'étape 6 : `tasks/docker.yml` utilise les
+variables `ansible_distribution_release` et `ansible_architecture` ; la version d'Ansible de la VM
+conseille `ansible_facts["distribution_release"]` et `ansible_facts["architecture"]`.
 
 ## Étape 7 : fins de ligne + vérification de bout en bout
 

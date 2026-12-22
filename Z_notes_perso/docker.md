@@ -6,7 +6,8 @@ docker container ls -f name=telnet-server
 docker container stop telnet-server
 docker container start telnet-server
 docker exec telnet-server env
-docker exec -it telnet-server /bin/sh        then  exit
+docker exec -it telnet-server sh 
+docker exec -it telnet-server /bin/sh       then  exit
 docker container rm telnet-server
 docker inspect telnet-server
 docker history dftd/telnet-server:v1

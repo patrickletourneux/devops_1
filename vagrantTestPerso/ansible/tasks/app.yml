@@ -1,0 +1,53 @@
+---
+# =============================================================================
+# Étape 6 : construction et lancement de l'app (front + back) avec Compose
+# =============================================================================
+#
+# Fait automatiquement ce qu'on tapait à la main dans la VM :
+#   cd /vagrant
+#   docker compose up -d --build
+# Lancé par "vagrant up" (première création de la VM) ou "vagrant provision"
+# (par exemple après une modification du code, pour reconstruire les images).
+#
+# Rappel : un fichier de tâches Ansible est une liste ("- ") de tâches,
+# exécutées dans l'ordre. Chaque tâche a un nom (affiché pendant l'exécution)
+# et utilise un "module" : un outil d'Ansible qui fait une action précise.
+# -----------------------------------------------------------------------------
+
+- name: Construire les images et démarrer l'app (docker compose)
+
+  # Module "command" : lance une commande telle quelle, comme dans un terminal.
+  # Pas besoin de "sudo" : le playbook tourne déjà en root (become: true dans
+  # playbook.yml), et root a le droit d'utiliser Docker.
+  ansible.builtin.command:
+    cmd: docker compose up -d --build
+
+    # Dossier depuis lequel la commande est lancée : l'équivalent du
+    # "cd /vagrant". Compose y trouve docker-compose.yml.
+    chdir: /vagrant
+
+  # "register" enregistre le résultat de la commande dans une variable,
+  # nommée ici "compose" : code de retour, texte affiché (stdout et stderr)...
+  register: compose
+
+  # Idempotence : relancer Ansible ne doit changer que ce qui doit l'être, et
+  # le dire honnêtement. Ansible affiche chaque tâche comme :
+  #   - "ok"      : rien n'a changé ;
+  #   - "changed" : la tâche a modifié quelque chose.
+  # Les modules comme "apt" savent si quelque chose a changé (paquet déjà
+  # installé ou non). "command", lui, ne sait pas ce que fait la commande :
+  # par défaut il indique toujours "changed".
+  #
+  # On regarde donc ce que Compose a affiché. Il écrit son suivi sur stderr :
+  #   - "Started" ou "Recreated" : un conteneur a été démarré ou remplacé
+  #     (par exemple parce que le code a changé), donc "changed" ;
+  #   - "Running" : les conteneurs tournaient déjà avec les bonnes images,
+  #     donc "ok".
+  changed_when: "'Started' in compose.stderr or 'Recreated' in compose.stderr"
+
+  # Si la commande échoue (erreur dans un Dockerfile, build npm cassé...),
+  # son code de retour n'est pas 0 : Ansible marque la tâche "failed", affiche
+  # le message de Compose et arrête le provisioning.
+  #
+  # Évolution possible : le module community.docker.docker_compose_v2, fait
+  # pour Compose, qui sait lui-même dire si quelque chose a changé.
