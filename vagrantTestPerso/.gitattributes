@@ -1,0 +1,54 @@
+# =============================================================================
+# .gitattributes : règles de Git pour les fins de ligne
+# =============================================================================
+#
+# Le problème :
+# une fin de ligne s'écrit avec des caractères invisibles, différents selon le
+# système :
+#   - Windows : CRLF (deux caractères, "\r\n") ;
+#   - Linux   : LF (un seul caractère, "\n").
+# Sur ce poste, Git est réglé avec core.autocrlf=true : il met les fichiers en
+# CRLF quand il les écrit sur le disque (checkout, clone).
+# Or ces fichiers sont lus sous Linux, dans la VM et dans les conteneurs. Un
+# "\r" en trop peut y casser des choses : un script shell qui ne démarre pas
+# ("bad interpreter"), une valeur lue avec un "\r" collé à la fin...
+#
+# La solution : ce fichier impose les fins de ligne fichier par fichier, quel
+# que soit le réglage de Git du poste qui clone le dépôt. Il est prioritaire
+# sur core.autocrlf.
+#
+# Syntaxe : <motif de nom de fichier> <attributs>
+#   - "text" : fichier texte, Git gère ses fins de ligne ;
+#   - "eol=lf" / "eol=crlf" : fins de ligne à écrire sur le disque.
+# Dans le dépôt, Git stocke toujours les fichiers texte en LF.
+#
+# Attention : ces règles s'appliquent quand Git écrit un fichier (checkout,
+# clone). Elles ne modifient pas les fichiers déjà présents sur le disque.
+# -----------------------------------------------------------------------------
+
+# --- Fichiers lus par Linux : toujours LF ---
+# Scripts shell (aucun pour l'instant, mais c'est le cas le plus sensible)
+*.sh            text eol=lf
+
+# Ansible et Docker Compose
+*.yml           text eol=lf
+*.yaml          text eol=lf
+
+# Configuration nginx
+*.conf          text eol=lf
+
+# Docker : recettes des images et listes d'exclusion
+Dockerfile      text eol=lf
+.dockerignore   text eol=lf
+
+# Vagrant (lu par Vagrant sous Windows, mais LF est la norme pour ce fichier)
+Vagrantfile     text eol=lf
+
+# Code et fichiers npm copiés dans les images
+*.js            text eol=lf
+*.jsx           text eol=lf
+*.json          text eol=lf
+
+# --- Scripts Windows : toujours CRLF ---
+# cmd.exe peut mal lire un .bat écrit en LF (étiquettes ou lignes sautées)
+*.bat           text eol=crlf

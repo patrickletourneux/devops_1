@@ -1,7 +1,7 @@
 # TODO : déployer le front et le back dans Docker, dans la VM testperso
 
 Ce document décrit toutes les étapes du projet (0 à 7) pour un agent qui reprend le travail
-sans l'historique de la conversation : les étapes 0 à 6 sont faites, il reste l'étape 7.
+sans l'historique de la conversation : toutes les étapes (0 à 7) sont faites.
 Tous les chemins sont relatifs à `vagrantTestPerso/`.
 
 ## Avancement
@@ -13,7 +13,7 @@ Tous les chemins sont relatifs à `vagrantTestPerso/`.
 - [x] Étape 4 : Dockerfile du front + conf nginx (image construite et testée)
 - [x] Étape 5 : docker-compose.yml (app lancée et testée)
 - [x] Étape 6 : lancement de l'app par Ansible (exécuté et vérifié)
-- [ ] Étape 7 : fins de ligne + vérification de bout en bout
+- [x] Étape 7 : fins de ligne + vérification de bout en bout (vérifié, sauf le clic dans le navigateur)
 
 ## Objectif
 
@@ -35,7 +35,7 @@ Navigateur Windows
 Choix déjà validés par l'utilisateur : front en **nginx** (build de prod, pas Vite dev),
 provisioning par **Ansible**, VM en **Ubuntu 24.04**.
 
-## État actuel (étapes 0 à 6 faites)
+## État actuel (étapes 0 à 7 faites)
 
 | Élément | Fichier | État |
 | --- | --- | --- |
@@ -48,6 +48,7 @@ provisioning par **Ansible**, VM en **Ubuntu 24.04**.
 | Front | `front/` (Vite + React) | `src/App.jsx` affiche « hello i am frontend » et un bouton qui fait `fetch('/api/')`. `vite.config.js` a un proxy dev `/api` → `http://localhost:3000` avec réécriture qui retire `/api`. `package-lock.json` présent. Build : `npm run build` → `dist/`. |
 | Front (Docker) | `front/Dockerfile`, `front/nginx.conf`, `front/.dockerignore` | Image `testperso-front` : build Vite (`node:22-alpine`) puis `nginx:alpine`, port 80. nginx transmet `/api/` à `http://back:3000/` et ne démarre pas si le nom `back` est introuvable. |
 | Compose | `docker-compose.yml` | Projet `testperso` : services `back` (port 3000) et `front` (port 80, `depends_on: back`), `restart: unless-stopped`, réseau par défaut `testperso_default`. Conteneurs `testperso-back-1` et `testperso-front-1`. Lancement : `cd /vagrant && docker compose up -d --build`. |
+| Git | `.gitattributes` | LF imposé pour `*.sh`, `*.yml`, `*.yaml`, `*.conf`, `Dockerfile`, `.dockerignore`, `Vagrantfile`, `*.js`, `*.jsx`, `*.json` ; CRLF pour `*.bat`. Prioritaire sur `core.autocrlf=true` du poste. |
 | Dev local Windows | `start.bat`, `stop.bat` | Lancent / arrêtent back (3000) et front Vite (5173) sur Windows. À conserver tels quels. |
 
 ### Hyper-V : résolu (pour info, en cas de régression)
@@ -209,7 +210,7 @@ Avertissement Ansible sans gravité, présent avant l'étape 6 : `tasks/docker.y
 variables `ansible_distribution_release` et `ansible_architecture` ; la version d'Ansible de la VM
 conseille `ansible_facts["distribution_release"]` et `ansible_facts["architecture"]`.
 
-## Étape 7 : fins de ligne + vérification de bout en bout
+## Étape 7 : fins de ligne + vérification de bout en bout ✅ FAIT
 
 - Créer `vagrantTestPerso/.gitattributes` pour forcer LF sur les fichiers lus dans la VM
   ou les conteneurs : `*.sh`, `*.yml`, `*.yaml`, `*.conf`, `Dockerfile`, `Vagrantfile`
@@ -224,6 +225,24 @@ conseille `ansible_facts["distribution_release"]` et `ansible_facts["architectur
   4. Indiquer à l'utilisateur d'ouvrir <http://192.168.56.11> dans son navigateur et de
      cliquer sur « Tester le backend ».
 - Rendre compte honnêtement de ce qui a été testé et de ce qui ne l'a pas été.
+
+Fait :
+- `.gitattributes` créé, avec en plus `.dockerignore`, `*.js`, `*.jsx` et `*.json` (copiés dans les
+  images). Les fichiers déjà sur le disque n'ont pas été convertis : tous étaient déjà en LF, sauf
+  `front/src/App.jsx` (CRLF, sans conséquence) ; `start.bat` et `stop.bat` sont en LF sur le disque
+  (CRLF au prochain checkout).
+
+Vérifié :
+1. `vagrant reload --provision` : la VM redémarre, le provisioning se termine sans erreur
+   (`ok=9 changed=0 failed=0`). La tâche de l'app est `ok` : au boot, `restart: unless-stopped`
+   avait déjà relancé les deux conteneurs.
+2. Dans la VM : Docker Engine 29.10.2, Compose v5.8.1, `testperso-back-1` et `testperso-front-1`
+   en état `Up`.
+3. Depuis Windows : `http://192.168.56.11/` renvoie le HTML de l'app (et son JS répond 200),
+   `/api/` et `:3000/` renvoient `hello i am backend`.
+
+Pas testé par l'agent : le clic sur « Tester le backend » dans un navigateur, à faire par
+l'utilisateur sur <http://192.168.56.11>.
 
 ## Évolutions possibles (hors périmètre, ne pas faire sans demande)
 
