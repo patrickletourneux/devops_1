@@ -2,7 +2,7 @@
 
 Ce document décrit toutes les étapes du projet (0 à 7) pour un agent qui reprend le travail
 sans l'historique de la conversation : toutes les étapes (0 à 7) sont faites.
-Tous les chemins sont relatifs à `vagrantTestPerso/`.
+Tous les chemins sont relatifs à `vagrantDockerCompose/`.
 
 ## Avancement
 
@@ -39,7 +39,7 @@ provisioning par **Ansible**, VM en **Ubuntu 24.04**.
 
 | Élément | Fichier | État |
 | --- | --- | --- |
-| VM | `Vagrantfile` | Box `bento/ubuntu-24.04`, IP privée `192.168.56.11`, 4 Go, 2 CPU, `vb.gui = true`. Provisioning `ansible_local` avec `ansible/playbook.yml`. Le dossier `vagrantTestPerso/` est monté dans la VM sous `/vagrant`. |
+| VM | `Vagrantfile` | Box `bento/ubuntu-24.04`, IP privée `192.168.56.11`, 4 Go, 2 CPU, `vb.gui = true`. Provisioning `ansible_local` avec `ansible/playbook.yml`. Le dossier `vagrantDockerCompose/` est monté dans la VM sous `/vagrant`. |
 | Ansible | `ansible/playbook.yml` | Importe `tasks/docker.yml` puis `tasks/app.yml`. Commentaires en français. |
 | Ansible | `ansible/tasks/app.yml` | `docker compose up -d --build` dans `/vagrant`, `changed_when` sur `Started` / `Recreated` dans stderr. `vagrant provision` reconstruit et relance l'app. |
 | Ansible | `ansible/tasks/docker.yml` | Installe Docker CE + plugin Compose depuis le dépôt officiel, ajoute `vagrant` au groupe `docker`. Exécuté avec succès : Docker 29.10.2, Compose v5.8.1. |
@@ -163,7 +163,7 @@ Pas encore testé : le clic sur le bouton dans un navigateur (étape 7).
 
 ## Étape 5 : docker-compose.yml ✅ FAIT
 
-Fichier : `docker-compose.yml` à la racine de `vagrantTestPerso/` (commentaires en français).
+Fichier : `docker-compose.yml` à la racine de `vagrantDockerCompose/` (commentaires en français).
 
 - `name: testperso` : sans lui, le projet s'appellerait `vagrant` (nom du dossier dans la VM).
   Les images gardent ainsi les noms `testperso-back` et `testperso-front`.
@@ -212,7 +212,7 @@ conseille `ansible_facts["distribution_release"]` et `ansible_facts["architectur
 
 ## Étape 7 : fins de ligne + vérification de bout en bout ✅ FAIT
 
-- Créer `vagrantTestPerso/.gitattributes` pour forcer LF sur les fichiers lus dans la VM
+- Créer `vagrantDockerCompose/.gitattributes` pour forcer LF sur les fichiers lus dans la VM
   ou les conteneurs : `*.sh`, `*.yml`, `*.yaml`, `*.conf`, `Dockerfile`, `Vagrantfile`
   → `text eol=lf`. Garder `*.bat text eol=crlf`.
 - Vérifier :

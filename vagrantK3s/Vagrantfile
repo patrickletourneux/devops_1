@@ -13,7 +13,7 @@
 #
 # Pourquoi une deuxième VM ?
 # L'app tourne déjà avec Docker Compose dans la VM "testperso"
-# (../vagrantTestPerso). On garde cette VM intacte et on refait la même app
+# (../vagrantDockerCompose). On garde cette VM intacte et on refait la même app
 # avec Kubernetes ici, pour pouvoir comparer :
 #
 #                Compose (testperso)           Kubernetes (testk3s)
@@ -52,12 +52,12 @@ Vagrant.configure("2") do |config|
 
   # Les dossiers partagés entre Windows et la VM :
   #   - vagrantK3s/ (ce dossier)  -> /vagrant : automatique ;
-  #   - ../vagrantTestPerso/      -> /app     : ajouté par la ligne ci-dessous.
+  #   - ../vagrantDockerCompose/      -> /app     : ajouté par la ligne ci-dessous.
   # /app donne accès au code du front et du back et à leurs Dockerfiles, sans
   # les copier. C'est l'équivalent des "volumes" de Docker Compose.
   # "ro" (read-only) : lecture seule. Rien de ce qu'on fait dans cette VM ne
   # peut abîmer le projet Compose.
-  config.vm.synced_folder "../vagrantTestPerso", "/app", mount_options: ["ro"]
+  config.vm.synced_folder "../vagrantDockerCompose", "/app", mount_options: ["ro"]
 
   # Réglages de la VM côté VirtualBox
   config.vm.provider "virtualbox" do |vb|

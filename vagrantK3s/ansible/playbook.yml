@@ -19,5 +19,5 @@
 
   tasks:
     # On réutilise tel quel le fichier écrit pour la VM testperso.
-    # /app est le dossier ../vagrantTestPerso, monté par le Vagrantfile.
+    # /app est le dossier ../vagrantDockerCompose, monté par le Vagrantfile.
     - import_tasks: /app/ansible/tasks/docker.yml

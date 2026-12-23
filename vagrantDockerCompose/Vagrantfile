@@ -19,7 +19,7 @@ Vagrant.configure("2") do |config|
   # fixe, sans redirection de ports. (192.168.56.10 est pris par la VM dftd.)
   config.vm.network "private_network", ip: "192.168.56.11"
 
-  # Le dossier vagrantTestPerso/ (Vagrantfile, front/, back/, ansible/...) est
+  # Le dossier vagrantDockerCompose/ (Vagrantfile, front/, back/, ansible/...) est
   # partagé automatiquement dans la VM sous /vagrant : c'est là que Docker
   # trouvera le code à construire.
 

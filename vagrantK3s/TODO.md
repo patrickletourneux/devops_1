@@ -1,6 +1,6 @@
 # TODO : apprendre Kubernetes avec k3s, dans la VM testk3s
 
-But : déployer dans Kubernetes l'app de `../vagrantTestPerso` (front nginx + back Express),
+But : déployer dans Kubernetes l'app de `../vagrantDockerCompose` (front nginx + back Express),
 suivre le déploiement avec Lens, et surtout **comprendre** chaque étape.
 
 ## Avancement
@@ -22,7 +22,7 @@ Prometheus/Grafana, CI/CD.
 - **Une étape à la fois** : l'agent explique, écrit les fichiers, donne les commandes, pose une ou
   deux questions, puis s'arrête. L'utilisateur lance les commandes et observe.
 - Fichiers très commentés, en français, avec le parallèle Docker / Compose.
-- Ne pas modifier `../vagrantTestPerso` (monté en lecture seule sous `/app`).
+- Ne pas modifier `../vagrantDockerCompose` (monté en lecture seule sous `/app`).
 - D'abord à la main, Ansible à l'étape 8.
 - Pas de `vagrant destroy` sans l'accord de l'utilisateur.
 

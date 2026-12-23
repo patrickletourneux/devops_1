@@ -1,5 +1,5 @@
 # Fins de ligne : LF pour les fichiers lus sous Linux, dans la VM.
-# Explications détaillées dans ../vagrantTestPerso/.gitattributes
+# Explications détaillées dans ../vagrantDockerCompose/.gitattributes
 *.sh            text eol=lf
 *.yml           text eol=lf
 *.yaml          text eol=lf
