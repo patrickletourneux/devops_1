@@ -1,0 +1,81 @@
+# -*- mode: ruby -*-
+# vi: set ft=ruby :
+
+# =============================================================================
+# VM "testk3s" : Ubuntu 24.04, pour apprendre Kubernetes avec k3s
+# =============================================================================
+#
+# Rappel : ce fichier est la RECETTE d'une machine virtuelle, comme un
+# Dockerfile est celle d'une image. La différence :
+#   - une VM contient un système complet, avec son propre noyau Linux ;
+#   - un conteneur partage le noyau de la machine qui l'héberge.
+# Ici on empile les deux : Windows -> VM Ubuntu -> conteneurs.
+#
+# Pourquoi une deuxième VM ?
+# L'app tourne déjà avec Docker Compose dans la VM "testperso"
+# (../vagrantTestPerso). On garde cette VM intacte et on refait la même app
+# avec Kubernetes ici, pour pouvoir comparer :
+#
+#                Compose (testperso)           Kubernetes (testk3s)
+#   front        http://192.168.56.11          http://192.168.56.12
+#   back         http://192.168.56.11:3000     http://192.168.56.12:3000
+#
+# Commandes (sous Windows, depuis le dossier vagrantK3s/) :
+#   vagrant up          crée la VM la première fois, la démarre ensuite
+#   vagrant ssh         ouvre un terminal dans la VM ("exit" pour sortir)
+#   vagrant halt        éteint la VM, sans rien perdre
+#   vagrant status      état de la VM
+#   vagrant snapshot save <nom>      prend une "photo" de la VM
+#   vagrant snapshot restore <nom>   revient à cette photo
+#
+# Vagrant agit sur la VM du dossier courant : vérifiez où vous êtes avant de
+# taper une commande.
+# -----------------------------------------------------------------------------
+Vagrant.configure("2") do |config|
+
+  # L'image de départ de la VM (une "box"), comme le FROM d'un Dockerfile.
+  # La même que pour testperso : Vagrant l'a déjà téléchargée.
+  config.vm.box = "bento/ubuntu-24.04"
+
+  # Le nom de la machine. Kubernetes le reprendra comme nom du "nœud" (une
+  # machine du cluster) : "kubectl get nodes" affichera testk3s.
+  config.vm.hostname = "testk3s"
+
+  # Laisse jusqu'à 5 min au premier démarrage avant d'abandonner la connexion SSH
+  config.vm.boot_timeout = 300
+
+  # Réseau privé entre Windows et les VM. L'adresse doit être unique :
+  # .10 est prise par la VM dftd, .11 par testperso.
+  # Une IP fixe est importante : kubectl et Lens, sous Windows, s'en serviront
+  # pour joindre le cluster.
+  config.vm.network "private_network", ip: "192.168.56.12"
+
+  # Les dossiers partagés entre Windows et la VM :
+  #   - vagrantK3s/ (ce dossier)  -> /vagrant : automatique ;
+  #   - ../vagrantTestPerso/      -> /app     : ajouté par la ligne ci-dessous.
+  # /app donne accès au code du front et du back et à leurs Dockerfiles, sans
+  # les copier. C'est l'équivalent des "volumes" de Docker Compose.
+  # "ro" (read-only) : lecture seule. Rien de ce qu'on fait dans cette VM ne
+  # peut abîmer le projet Compose.
+  config.vm.synced_folder "../vagrantTestPerso", "/app", mount_options: ["ro"]
+
+  # Réglages de la VM côté VirtualBox
+  config.vm.provider "virtualbox" do |vb|
+    vb.name = "testk3s"   # nom affiché dans VirtualBox
+    vb.gui = true         # affiche la console de la VM (false pour la cacher)
+
+    # k3s demande au moins 2 CPU et 2 Go pour lui seul. Le reste sert à l'app
+    # et à la construction des images.
+    vb.memory = "4096"
+    vb.cpus = 2
+  end
+
+  # Provisioning : ce qui est installé automatiquement dans la VM.
+  # "ansible_local" : Ansible tourne DANS la VM, car il ne marche pas
+  # directement sous Windows.
+  # Lancé à la création de la VM, puis à la demande avec "vagrant provision".
+  config.vm.provision "ansible_local" do |ansible|
+    ansible.playbook = "ansible/playbook.yml"  # chemin relatif à /vagrant
+    ansible.compatibility_mode = "2.0"
+  end
+end
