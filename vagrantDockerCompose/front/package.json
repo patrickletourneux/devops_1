@@ -4,10 +4,11 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
-    "dev": "vite",
-    "build": "vite build",
-    "lint": "oxlint",
-    "preview": "vite preview"
+    "ci": "npm ci",
+    "dev": "npx vite",
+    "build": "npx vite build",
+    "lint": "npx oxlint",
+    "preview": "npx vite preview"
   },
   "dependencies": {
     "react": "^19.3.1",
