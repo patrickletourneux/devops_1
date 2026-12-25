@@ -1,0 +1,41 @@
+# =============================================================================
+# Réglages de k3s dans la VM testk3s
+# =============================================================================
+#
+# k3s lit ce fichier à son démarrage, à cet endroit précis de la VM :
+#   /etc/rancher/k3s/config.yaml
+# Il faut donc l'y copier AVANT d'installer k3s :
+#   sudo mkdir -p /etc/rancher/k3s
+#   sudo cp /vagrant/k3s/config.yaml /etc/rancher/k3s/config.yaml
+#
+# Après une modification : refaire la copie, puis "sudo systemctl restart k3s".
+#
+# Parallèle Docker : c'est l'équivalent de /etc/docker/daemon.json, les réglages
+# du MOTEUR. Ce n'est pas l'équivalent de docker-compose.yml : l'app sera décrite
+# dans d'autres fichiers, les "manifestes" (étapes 4 et 5).
+#
+# Chaque ligne correspond à une option de la commande "k3s server" :
+#   "node-ip: X" ici  =  "k3s server --node-ip X"
+# -----------------------------------------------------------------------------
+
+# L'adresse du nœud (la machine) dans le cluster.
+# La VM a deux cartes réseau :
+#   - une carte NAT, créée par Vagrant : elle sert à sortir sur Internet, mais
+#     Windows ne peut pas joindre son adresse ;
+#   - la carte du réseau privé, 192.168.56.12 (voir le Vagrantfile).
+# Sans cette ligne, k3s risque de choisir la première. On impose la seconde,
+# celle que kubectl et Lens utiliseront depuis Windows.
+node-ip: 192.168.56.12
+
+# Les composants fournis avec k3s dont on ne veut pas.
+# Traefik est un "reverse proxy" : il reçoit les requêtes HTTP et les répartit
+# entre plusieurs apps. Il occuperait le port 80, qu'on réserve au front.
+# On le réactivera peut-être plus tard, pour découvrir l'Ingress.
+disable:
+  - traefik
+
+# Volontairement absent : "write-kubeconfig-mode".
+# k3s crée /etc/rancher/k3s/k3s.yaml (le "kubeconfig"), qui contient une clé
+# donnant tous les droits sur le cluster. Par défaut, seul root peut le lire :
+# c'est pour cela qu'on tape "sudo k3s kubectl ..." dans la VM.
+# Beaucoup de tutoriels l'ouvrent à tous pour éviter le sudo ; on ne le fait pas.

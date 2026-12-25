@@ -6,7 +6,7 @@ suivre le déploiement avec Lens, et surtout **comprendre** chaque étape.
 ## Avancement
 
 - [x] Étape 1 : la VM (lancée et vérifiée par l'utilisateur)
-- [ ] Étape 2 : installer k3s à la main
+- [x] Étape 2 : installer k3s à la main
 - [ ] Étape 3 : se connecter depuis Windows avec kubectl, puis Lens
 - [ ] Étape 4 : déployer le back
 - [ ] Étape 5 : déployer le front
@@ -50,4 +50,31 @@ Fichiers : `Vagrantfile`, `ansible/playbook.yml`, `.gitattributes`, `.gitignore`
 Vérifié par l'utilisateur : la VM démarre, Docker répond, `/app` est en lecture seule, snapshot
 `avant-k3s` pris.
 
-**Reprise : étape 2, installer k3s à la main.**
+## Étape 2 : installer k3s à la main
+
+Fichier : `k3s/config.yaml`, copié dans la VM sous `/etc/rancher/k3s/config.yaml` avant
+l'installation. Ansible le réutilisera à l'étape 8.
+
+```bash
+sudo mkdir -p /etc/rancher/k3s
+sudo cp /vagrant/k3s/config.yaml /etc/rancher/k3s/config.yaml
+curl -sfL https://get.k3s.io -o install-k3s.sh
+sudo INSTALL_K3S_VERSION='v1.37.4+k3s1' sh install-k3s.sh
+```
+
+À retenir :
+
+- k3s est un service Linux (`systemctl status k3s`, `journalctl -u k3s`) ; il survit à `vagrant halt`,
+  pas à `vagrant destroy`.
+- Dans la VM, `kubectl` et `crictl` demandent `sudo` : le kubeconfig est réservé à root.
+- Un pod supprimé est **remplacé** (nouveau nom, nouvelle IP), pas redémarré.
+- Kubernetes retrouve les pods par leurs **labels**, pas par leur nom
+  (`get pods --show-labels`, `-l k8s-app=kube-dns`).
+- Un pod `helm-install-...` en `Completed` est normal : c'est une tâche terminée.
+
+Vérifié par l'utilisateur : nœud `Ready` en `192.168.56.12`, pods système `Running`, pas de Traefik,
+CoreDNS recréé après suppression.
+
+À confirmer : snapshot `k3s-installe` pris.
+
+**Reprise : étape 3, se connecter depuis Windows avec kubectl, puis Lens.**
