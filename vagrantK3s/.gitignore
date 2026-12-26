@@ -1,5 +1,6 @@
 # Le "kubeconfig" (étape 3) : l'adresse du cluster et une clé qui donne tous les
 # droits dessus. C'est un secret, comme un mot de passe : jamais dans Git.
+kubeconfig/
 .kube/
 
 # État interne de Vagrant (identifiant de la VM, clé SSH)

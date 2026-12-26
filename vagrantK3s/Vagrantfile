@@ -46,7 +46,7 @@ Vagrant.configure("2") do |config|
 
   # Réseau privé entre Windows et les VM. L'adresse doit être unique :
   # .10 est prise par la VM dftd, .11 par testperso.
-  # Une IP fixe est importante : kubectl et Lens, sous Windows, s'en serviront
+  # Une IP fixe est importante : kubectl et Freelens, sous Windows, s'en serviront
   # pour joindre le cluster.
   config.vm.network "private_network", ip: "192.168.56.12"
 

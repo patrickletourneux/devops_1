@@ -24,7 +24,7 @@
 #     Windows ne peut pas joindre son adresse ;
 #   - la carte du réseau privé, 192.168.56.12 (voir le Vagrantfile).
 # Sans cette ligne, k3s risque de choisir la première. On impose la seconde,
-# celle que kubectl et Lens utiliseront depuis Windows.
+# celle que kubectl et Freelens utiliseront depuis Windows.
 node-ip: 192.168.56.12
 
 # Les composants fournis avec k3s dont on ne veut pas.
