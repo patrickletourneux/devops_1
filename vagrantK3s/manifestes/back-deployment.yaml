@@ -1,0 +1,71 @@
+# =============================================================================
+# Deployment du back : "il doit toujours y avoir N pods du back"
+# =============================================================================
+#
+# Ce fichier est un MANIFESTE : il décrit l'état VOULU, pas des commandes.
+#   - "docker run" dit    : "lance ce conteneur" (une action, une fois) ;
+#   - un manifeste dit    : "il doit y avoir 1 pod du back" (une règle).
+# Kubernetes compare sans arrêt la règle à la réalité, et corrige les écarts.
+# C'est pour cela qu'un pod supprimé est remplacé.
+#
+# Parallèle Compose : ce fichier joue le rôle du service "back:" de
+# docker-compose.yml, sans la partie "ports:" (elle viendra avec le Service).
+#
+# Trois objets emboîtés, mais on n'écrit que le premier :
+#   Deployment   gère les versions de l'app (utile à l'étape 7)
+#   └── ReplicaSet   maintient le bon nombre de pods ; créé par le Deployment
+#       └── Pod      fait tourner le conteneur ; créé par le ReplicaSet
+#
+# Commandes (sous Windows, depuis vagrantK3s/, avec $env:KUBECONFIG défini) :
+#   kubectl apply -f manifestes/back-deployment.yaml     crée ou met à jour
+#   kubectl get deployment,replicaset,pod -l app=back    voir les trois objets
+#   kubectl logs deployment/back                         messages de l'app
+#   kubectl delete -f manifestes/back-deployment.yaml    supprime le tout
+# -----------------------------------------------------------------------------
+
+# Les quatre rubriques de presque tous les manifestes :
+#   apiVersion et kind : quel type d'objet ;
+#   metadata           : son nom et ses étiquettes ;
+#   spec               : l'état voulu.
+apiVersion: apps/v1   # la famille de l'API qui contient les Deployments
+kind: Deployment
+
+metadata:
+  name: back          # les pods s'appelleront back-<ReplicaSet>-<hasard>
+  labels:
+    app: back         # étiquette du Deployment lui-même
+
+spec:
+  # Combien de pods identiques. À passer à 3 pendant l'exercice.
+  replicas: 3
+
+  # Comment le Deployment reconnaît SES pods : par leur label, pas par leur nom.
+  # Doit correspondre à template.metadata.labels plus bas, sinon Kubernetes
+  # refuse le fichier.
+  selector:
+    matchLabels:
+      app: back
+
+  # Le modèle des pods : chaque pod créé en est une copie.
+  template:
+    metadata:
+      labels:
+        app: back     # étiquette collée sur chaque pod
+
+    spec:
+      containers:     # une liste : un pod peut contenir plusieurs conteneurs
+        - name: back
+
+          # L'image importée dans k3s à l'étape 4A.
+          image: testk3s-back:1.0
+
+          # IfNotPresent : ne télécharger l'image que si k3s ne l'a pas déjà.
+          # C'est déjà le comportement par défaut avec un tag comme "1.0",
+          # mais avec "latest" ce serait "Always" : k3s chercherait l'image sur
+          # Docker Hub, ne la trouverait pas, et le pod ne démarrerait pas.
+          imagePullPolicy: IfNotPresent
+
+          # Le port sur lequel Express écoute. Simple documentation, comme
+          # EXPOSE dans le Dockerfile : cela n'ouvre rien vers Windows.
+          ports:
+            - containerPort: 3000

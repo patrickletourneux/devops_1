@@ -8,19 +8,25 @@ suivre le déploiement avec Freelens, et surtout **comprendre** chaque étape.
 - [x] Étape 1 : la VM (lancée et vérifiée par l'utilisateur)
 - [x] Étape 2 : installer k3s à la main
 - [x] Étape 3 : se connecter depuis Windows avec kubectl, puis Freelens
-- [ ] Étape 4 : déployer le back
+- [x] Étape 4 : déployer le back
 - [ ] Étape 5 : déployer le front
 - [ ] Étape 6 : casser et dépanner
 - [ ] Étape 7 : nouvelle version et retour en arrière
 - [ ] Étape 8 : tout automatiser avec Ansible
 
 Ensuite, selon l'envie : Ingress, registre d'images, ConfigMap et Secret, volumes, Helm,
-Prometheus/Grafana, CI/CD.
+Prometheus/Grafana, CI/CD, deuxième node.
+
+Deuxième node : créer une VM `testk3s2`, y installer k3s en mode **agent** pour qu'elle rejoigne
+`testk3s` (adresse du server et token, qui est un secret), puis l'éteindre et regarder les pods repartir
+sur l'autre node. Vérifier d'abord que le PC a assez de mémoire.
 
 ## Règles
 
 - **Une étape à la fois** : l'agent explique, écrit les fichiers, donne les commandes, pose une ou
   deux questions, puis s'arrête. L'utilisateur lance les commandes et observe.
+- **Le vocabulaire Kubernetes est nouveau pour l'utilisateur** : l'agent explique chaque notion avant de
+  s'en servir, avec des mots simples, un parallèle Docker et un exemple visible dans le cluster.
 - Fichiers très commentés, en français, avec le parallèle Docker / Compose.
 - Ne pas modifier `../vagrantDockerCompose` (monté en lecture seule sous `/app`).
 - D'abord à la main, Ansible à l'étape 8.
@@ -160,4 +166,139 @@ CoreDNS et regarder son remplaçant arriver.
 Vérifié par l'utilisateur : `testk3s` visible dans Freelens avec les pods de `kube-system`, CoreDNS
 recréé après suppression. `kubectl get nodes` sous Windows : `Ready`, `v1.37.4+k3s1`.
 
-**Reprise : étape 4, déployer le back.**
+## Étape 4 : déployer le back
+
+Trois parties, avec un arrêt après chacune :
+
+- [x] 4A : apporter l'image du back à k3s
+- [x] 4B : manifeste et Deployment (`manifestes/back-deployment.yaml`)
+- [x] 4C : Service (`manifestes/back-service.yaml`)
+
+### 4A. Apporter l'image à k3s
+
+Docker construit l'image, mais k3s ne regarde que son propre stock. On exporte donc l'image de Docker
+(`docker save`) et on l'importe dans k3s (`ctr images import`). Dans la VM (`vagrant ssh`) :
+
+```bash
+docker build -t testk3s-back:1.0 /app/back      # même Dockerfile qu'avec Compose
+docker images testk3s-back                      # Docker la connaît
+sudo k3s crictl images | grep testk3s           # rien : k3s ne la connaît pas
+
+docker save testk3s-back:1.0 | sudo k3s ctr images import -    # "-" : lire ce qui arrive du "|"
+sudo k3s crictl images | grep testk3s           # docker.io/library/testk3s-back   1.0
+```
+
+- `docker.io/library/` est le préfixe par défaut d'un nom d'image sans registre. L'image n'est pas
+  pour autant sur Docker Hub.
+- Tag `1.0` et pas `latest` : avec `latest`, Kubernetes cherche par défaut à télécharger l'image à chaque
+  démarrage de pod, et échouerait puisqu'elle n'est sur aucun registre.
+- Si le code du back change, il faut refaire le build **et** l'import.
+
+Vérifié : `testk3s-back:1.0` est dans le stock d'images de k3s.
+
+### 4B. Manifeste et Deployment
+
+Sous Windows, depuis `vagrantK3s/` :
+
+```powershell
+$env:KUBECONFIG = "$PWD\kubeconfig\config"
+kubectl config current-context                       # testk3s
+kubectl apply -f manifestes/back-deployment.yaml
+kubectl get deployment,replicaset,pod -l app=back    # les trois objets emboîtés
+kubectl logs deployment/back                         # Backend listening on ...
+kubectl get pods -l app=back -o wide                 # noter le nom et l'IP du pod
+```
+
+Expériences :
+
+1. Dans la VM : `curl http://<IP du pod>:3000`. Cette IP n'est pas joignable depuis Windows.
+2. `kubectl delete pod -l app=back`, puis `kubectl get pods -l app=back -o wide` : nouveau nom, nouvelle
+   IP. La commande peut attendre environ 30 s, car `index.js` ne gère pas le signal d'arrêt ; le
+   remplaçant, lui, arrive tout de suite.
+3. Mettre `replicas: 3` dans le fichier, refaire `apply`, regarder dans Freelens (Workloads).
+
+Vérifié : Deployment `back` à 3/3, pods remplacés après suppression.
+
+Qui réagit quand un pod disparaît : le **ReplicaSet** voit qu'il en manque un et en crée un nouveau ;
+le **kubelet**, l'agent de k3s sur chaque node, démarre ensuite son conteneur.
+
+### 4C. Service
+
+Sous Windows, depuis `vagrantK3s/` :
+
+```powershell
+kubectl apply -f manifestes/back-service.yaml
+kubectl get service back                             # EXTERNAL-IP : 192.168.56.12
+kubectl get endpointslices -l kubernetes.io/service-name=back    # les IP des 3 pods
+kubectl get pods -n kube-system                      # svclb-back-... ouvre le port 3000
+curl.exe http://192.168.56.12:3000                   # hello i am backend
+kubectl exec deployment/back -- wget -qO- http://back:3000       # par le nom, dans le cluster
+```
+
+Expérience : supprimer un des pods, puis refaire `curl.exe` et `get endpointslices`. Les IP des pods
+changent, pas l'adresse du Service.
+
+**CoreDNS** traduit le nom `back` en IP du Service ; c'est le **Service** qui trouve les pods par label.
+
+Un `LoadBalancer` est un `ClusterIP` **plus** une ouverture vers l'extérieur. Entre pods, `ClusterIP`
+suffit : le `LoadBalancer` du back ne sert qu'à le tester depuis Windows.
+
+Vérifié : Service `back` en `192.168.56.12`, 3 pods trouvés, réponse `hello i am backend` depuis Windows
+et par le nom `back` depuis un pod.
+
+Reste à essayer : supprimer un pod et rappeler l'adresse ; `vagrant halt` puis `vagrant up`, et voir le
+back revenir seul.
+
+### Si ça bloque
+
+| Symptôme | Cause probable |
+| --- | --- |
+| `ErrImagePull`, `ImagePullBackOff` | Image absente de k3s, ou nom/tag différent : refaire 4A |
+| `CrashLoopBackOff` | L'application plante : `kubectl logs`, puis `kubectl describe pod` |
+| `EXTERNAL-IP` en `<pending>` | Port 3000 déjà pris, ou pod `svclb-back` bloqué |
+| Le Service existe mais ne répond pas | EndpointSlice vide : le `selector` ne correspond pas aux labels |
+
+## Notions à expliquer
+
+L'agent les explique à l'utilisateur, puis coche quand c'est compris.
+
+Avant de commencer l'étape 4, avec ce qui tourne déjà dans le cluster :
+
+- [x] Cluster et node (nœud)
+- [x] Pod, et sa différence avec un conteneur
+- [x] Namespace
+- [x] Label, et le selector d'un Service qui le recherche
+
+Pendant l'étape 4, au moment de s'en servir :
+
+- [x] Manifeste
+- [x] Deployment et ReplicaSet
+- [x] Service (dont LoadBalancer)
+
+### Définitions
+
+| Mot | Définition | Parallèle Docker | Pour le voir |
+| --- | --- | --- | --- |
+| **Cluster** | L'ensemble des nodes, pilotés par une même API | Aucun : Compose ne gère qu'une machine | `kubectl cluster-info` |
+| **Node** | Une machine, physique ou virtuelle, qui fait tourner des pods | La machine où tourne Docker | `kubectl get nodes` |
+| **Pod** | Enveloppe autour d'un conteneur (parfois plusieurs, qui partagent la même IP). Jetable : on le remplace, on ne le répare pas | Un conteneur | `kubectl get pods -A -o wide` |
+| **Namespace** | Rangement logique dans le cluster, souvent un par application. Ni une machine, ni un mur : les pods communiquent d'un namespace à l'autre par défaut | Le nom de projet de Compose | `kubectl get namespaces` |
+| **Label** | Étiquette `clé=valeur` sur un objet. Sert à retrouver les pods, dont le nom change | Les labels Docker, surtout informatifs | `kubectl get pods -A --show-labels` |
+| **Manifeste** | Fichier YAML qui décrit l'état voulu ; Kubernetes corrige les écarts | `docker-compose.yml` | `manifestes/` |
+| **Deployment** | « Il doit toujours y avoir N pods de cette version ». Gère les changements de version | Un service de Compose | `kubectl get deployments` |
+| **ReplicaSet** | Créé par le Deployment ; maintient le bon nombre de pods d'une version | Aucun | `kubectl get replicasets` |
+| **Service** | Nom et IP stables devant des pods jetables, retrouvés par label. `LoadBalancer` : joignable aussi depuis l'extérieur | Le nom du service et `ports:` dans Compose | `kubectl get services` |
+
+```
+PC Windows (machine physique)
+└── VM testk3s = le node, seul node du cluster
+    ├── pod coredns-...        namespace kube-system
+    ├── pod du back            namespace default (étape 4)
+    └── pod du front           namespace default (étape 5)
+```
+
+- Un pod par service (front, back, bdd), mais **pas** un node par application : Kubernetes répartit les
+  pods de toutes les applications sur les nodes disponibles. On sépare les applications par namespace.
+- Notre node s'appelle `testk3s` car k3s a repris le hostname de la VM (`config.vm.hostname`).
+
+**Reprise : étape 5, déployer le front (image, Deployment, Service sur le port 80).**

@@ -1,0 +1,53 @@
+# =============================================================================
+# Service du back : une adresse stable devant des pods jetables
+# =============================================================================
+#
+# Le problème : à chaque remplacement, un pod change de nom et d'IP. Et avec
+# 3 pods, laquelle des 3 IP faudrait-il utiliser ?
+#
+# La solution : un Service. Il a un nom et une IP qui ne changent pas, et il
+# transmet chaque connexion à l'un des pods du back.
+#
+# Qui fait quoi quand le front appelle http://back:3000 :
+#   1. CoreDNS traduit le nom "back" en IP du SERVICE (pas d'un pod) ;
+#   2. le Service transmet à l'un des pods qui portent le label app=back.
+# CoreDNS ne regarde donc pas les labels : c'est le Service qui s'en sert.
+#
+# Parallèle Compose : ce fichier remplace deux choses du service "back:" :
+#   - son nom, que les autres conteneurs utilisent pour le joindre ;
+#   - ports: "3000:3000", qui l'ouvre vers l'extérieur.
+#
+# Commandes (sous Windows, depuis vagrantK3s/, avec $env:KUBECONFIG défini) :
+#   kubectl apply -f manifestes/back-service.yaml
+#   kubectl get service back
+#   kubectl get endpointslices -l kubernetes.io/service-name=back
+#                        les IP des pods trouvés par le Service
+# -----------------------------------------------------------------------------
+
+apiVersion: v1        # les objets de base (Service, Pod...) sont dans "v1"
+kind: Service
+
+metadata:
+  # Ce nom devient un nom DNS dans le cluster. front/nginx.conf appelle
+  # http://back:3000/ : le renommer casserait le front (étape 5).
+  name: back
+  labels:
+    app: back
+
+spec:
+  # Le type décide d'où le Service est joignable :
+  #   - ClusterIP (par défaut) : seulement depuis l'intérieur du cluster ;
+  #   - LoadBalancer : aussi depuis l'extérieur. Chez un hébergeur cloud, cela
+  #     crée un vrai répartiteur de charge ; ici, k3s ouvre simplement le port
+  #     sur l'IP de la VM, grâce à un petit pod "svclb-back-..." (kube-system).
+  type: LoadBalancer
+
+  # Vers quels pods transmettre : tous ceux qui portent ce label. Il doit être
+  # identique à template.metadata.labels dans back-deployment.yaml.
+  # La liste est tenue à jour en continu quand des pods arrivent ou partent.
+  selector:
+    app: back
+
+  ports:
+    - port: 3000        # le port du Service (à gauche dans "3000:3000")
+      targetPort: 3000  # le port du conteneur, où écoute Express (à droite)
