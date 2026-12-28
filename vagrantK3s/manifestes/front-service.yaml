@@ -1,0 +1,48 @@
+# =============================================================================
+# Service du front : la porte d'entrée de l'application
+# =============================================================================
+#
+# Même structure que back-service.yaml. Le trajet complet d'un clic sur le
+# bouton "Tester le backend" passe par les deux Services :
+#
+#   navigateur
+#     -> Service front, port 80      (ce fichier)
+#     -> un des pods front (nginx)
+#     -> Service back, port 3000     (back-service.yaml)
+#     -> un des pods back (Express)
+#
+# Le navigateur ne parle donc qu'au front.
+#
+# Parallèle Compose : ce fichier remplace ports: "80:80" du service "front:".
+#
+# Commandes (sous Windows, depuis vagrantK3s/, avec $env:KUBECONFIG défini) :
+#   kubectl apply -f manifestes/front-service.yaml
+#   kubectl get service
+# Puis ouvrir http://192.168.56.12 dans le navigateur.
+# -----------------------------------------------------------------------------
+
+apiVersion: v1
+kind: Service
+
+metadata:
+  # Aucun programme n'appelle ce nom : le navigateur passe par l'IP de la VM.
+  # Le LIEN 1 (par le nom) n'existe donc que pour le Service "back".
+  name: front
+  labels:
+    app: front        # simple rangement du Service : ne sert à aucun lien
+
+spec:
+  # LoadBalancer est nécessaire ici : le navigateur est à l'extérieur du
+  # cluster. Pour le back, c'est seulement un confort, pour le tester en direct.
+  type: LoadBalancer
+
+  # LIEN 2, par le LABEL : ce Service -> les pods.
+  # Transmet aux pods qui portent ce label (voir front-deployment.yaml).
+  selector:
+    app: front
+
+  ports:
+    # Le port web par défaut : pas besoin de le préciser dans l'adresse. Il est
+    # libre car Traefik est désactivé (k3s/config.yaml).
+    - port: 80        # le port du Service
+      targetPort: 80  # le port du conteneur, où écoute nginx

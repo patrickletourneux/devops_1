@@ -1,0 +1,66 @@
+# =============================================================================
+# Deployment du front : "il doit toujours y avoir 2 pods du front"
+# =============================================================================
+#
+# Même structure que back-deployment.yaml, qui explique chaque rubrique. Ici,
+# les commentaires portent sur ce qui est nouveau.
+#
+# Ce que contient un pod du front : nginx, qui fait deux choses :
+#   - il sert les fichiers de l'app React ;
+#   - il transmet les appels /api/ au back, à l'adresse http://back:3000/
+#     (écrite dans front/nginx.conf).
+#
+# Le nom "back" : avec Compose, c'était le nom du service dans
+# docker-compose.yml. Ici, c'est le nom du Service de back-service.yaml. Comme
+# les deux sont identiques, nginx.conf et le Dockerfile marchent sans
+# modification.
+#
+# Pas de "depends_on" : Kubernetes n'a pas d'équivalent direct. nginx cherche le
+# nom "back" à son démarrage, et s'arrête s'il ne le trouve pas. Kubernetes le
+# relance alors, encore et encore (état CrashLoopBackOff), jusqu'à ce que le
+# Service "back" existe. L'ordre des "apply" n'est donc pas critique : l'app
+# finit par démarrer.
+#
+# Commandes (sous Windows, depuis vagrantK3s/, avec $env:KUBECONFIG défini) :
+#   kubectl apply -f manifestes/front-deployment.yaml
+#   kubectl get deployment,replicaset,pod -l app=front
+#   kubectl logs deployment/front
+# -----------------------------------------------------------------------------
+
+apiVersion: apps/v1
+kind: Deployment
+
+metadata:
+  name: front
+  labels:
+    app: front        # simple rangement du Deployment : ne sert à aucun lien
+
+spec:
+  # Deux pods identiques : si l'un disparaît, l'autre répond pendant que le
+  # remplaçant démarre. Le nombre est indépendant de celui du back (3).
+  replicas: 2
+
+  # "front" et non "back" : c'est ce label qui sépare les deux applications.
+  selector:
+    matchLabels:
+      app: front
+
+  template:
+    metadata:
+      labels:
+        # LIEN 2 : l'étiquette collée sur chaque pod. Elle est cherchée par le
+        # selector ci-dessus ET par celui du Service (front-service.yaml).
+        app: front
+
+    spec:
+      containers:
+        - name: front
+
+          # L'image importée dans k3s à l'étape 5A.
+          image: testk3s-front:1.0
+          imagePullPolicy: IfNotPresent
+
+          # Le port où nginx écoute ("listen 80" dans nginx.conf). Les deux pods
+          # utilisent le port 80 sans conflit : chacun a sa propre IP.
+          ports:
+            - containerPort: 80

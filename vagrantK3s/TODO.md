@@ -9,7 +9,7 @@ suivre le déploiement avec Freelens, et surtout **comprendre** chaque étape.
 - [x] Étape 2 : installer k3s à la main
 - [x] Étape 3 : se connecter depuis Windows avec kubectl, puis Freelens
 - [x] Étape 4 : déployer le back
-- [ ] Étape 5 : déployer le front
+- [x] Étape 5 : déployer le front
 - [ ] Étape 6 : casser et dépanner
 - [ ] Étape 7 : nouvelle version et retour en arrière
 - [ ] Étape 8 : tout automatiser avec Ansible
@@ -246,8 +246,9 @@ suffit : le `LoadBalancer` du back ne sert qu'à le tester depuis Windows.
 Vérifié : Service `back` en `192.168.56.12`, 3 pods trouvés, réponse `hello i am backend` depuis Windows
 et par le nom `back` depuis un pod.
 
-Reste à essayer : supprimer un pod et rappeler l'adresse ; `vagrant halt` puis `vagrant up`, et voir le
-back revenir seul.
+Vérifié aussi, après un redémarrage de la VM : le back est revenu seul (mêmes pods, `RESTARTS` à 1).
+
+Reste à essayer : supprimer un pod et rappeler l'adresse.
 
 ### Si ça bloque
 
@@ -257,6 +258,107 @@ back revenir seul.
 | `CrashLoopBackOff` | L'application plante : `kubectl logs`, puis `kubectl describe pod` |
 | `EXTERNAL-IP` en `<pending>` | Port 3000 déjà pris, ou pod `svclb-back` bloqué |
 | Le Service existe mais ne répond pas | EndpointSlice vide : le `selector` ne correspond pas aux labels |
+
+## Étape 5 : déployer le front
+
+Trois parties, avec un arrêt après chacune :
+
+- [x] 5A : redémarrer la VM, puis apporter l'image du front à k3s
+- [x] 5B : Deployment (`manifestes/front-deployment.yaml`)
+- [x] 5C : Service (`manifestes/front-service.yaml`), et l'app complète
+
+Même trajet que pour le back. La nouveauté : deux applications qui se parlent dans le cluster.
+
+```
+navigateur → Service front:80 → un pod front (nginx) → Service back:3000 → un pod back
+```
+
+### 5A. Redémarrer, puis apporter l'image
+
+Sous Windows, depuis `vagrantK3s/` :
+
+```powershell
+vagrant up
+$env:KUBECONFIG = "$PWD\kubeconfig\config"
+kubectl get pods -l app=back            # le back est revenu sans aucune commande
+curl.exe http://192.168.56.12:3000      # hello i am backend
+```
+
+Juste après `vagrant up`, k3s peut avoir besoin d'une ou deux minutes avant de répondre.
+
+Dans la VM (`vagrant ssh`) :
+
+```bash
+docker build -t testk3s-front:1.0 /app/front
+docker save testk3s-front:1.0 | sudo k3s ctr images import -
+sudo k3s crictl images | grep testk3s   # back et front
+```
+
+Pourquoi le back revient seul : `kubectl apply` a enregistré l'état voulu dans la **base de données de
+k3s**, sur le disque de la VM. Au démarrage, Linux relance le service k3s, qui relit cette base et relance
+les conteneurs. Le fichier YAML, lui, n'est plus relu : le modifier sans refaire `apply` ne change rien.
+
+Vérifié : les images `testk3s-back:1.0` et `testk3s-front:1.0` sont dans k3s.
+
+### 5B. Deployment
+
+Sous Windows, depuis `vagrantK3s/` :
+
+```powershell
+kubectl apply -f manifestes/front-deployment.yaml
+kubectl get deployment,replicaset,pod -l app=front
+kubectl logs deployment/front
+kubectl exec deployment/front -- wget -qO- http://127.0.0.1/api/    # hello i am backend
+```
+
+La dernière commande prouve que nginx joint le back, avant même que le front soit ouvert vers Windows.
+
+nginx cherche le nom `back` à son démarrage, et s'arrête s'il ne le trouve pas. Compose avait
+`depends_on` ; ici, Kubernetes relance le conteneur jusqu'à ce que le **Service** `back` existe.
+
+À ce stade, `http://192.168.56.12` ne répond pas : les pods ont des IP internes au cluster
+(`10.42.x.x`), et rien n'écoute encore sur le port 80 de la VM. C'est le rôle du Service.
+
+Vérifié : Deployment `front` à 2/2, et nginx obtient la réponse du back sur `/api/`.
+
+### 5C. Service, et l'app complète
+
+```powershell
+kubectl apply -f manifestes/front-service.yaml
+kubectl get service                     # back:3000 et front:80, même EXTERNAL-IP
+curl.exe http://192.168.56.12/api/      # hello i am backend
+```
+
+Puis ouvrir `http://192.168.56.12` et cliquer sur « Tester le backend ».
+
+Expériences :
+
+1. `kubectl logs -l app=front --prefix -f`, puis plusieurs clics et `curl.exe` : le préfixe montre quel pod
+   a répondu. Un navigateur garde sa connexion ouverte, il peut donc rester sur le même pod.
+2. `kubectl delete pod -l app=back`, puis cliquer à nouveau : le front marche toujours, alors que les IP
+   des pods du back ont changé. nginx ne connaît que l'IP du Service, qui est stable.
+
+`ClusterIP` ou `LoadBalancer` : la question est « qui appelle ? ».
+
+| Qui appelle le back | `ClusterIP` | `LoadBalancer` |
+| --- | --- | --- |
+| nginx, depuis un pod (`http://back:3000`) | Oui | Oui |
+| Windows (`http://192.168.56.12:3000`) | Non | Oui |
+
+Le navigateur n'appelle que le front : le bouton marcherait donc avec un back en `ClusterIP`. C'est le
+choix habituel : seul le point d'entrée est ouvert vers l'extérieur.
+
+Vérifié : page ouverte et bouton utilisé depuis Windows, requêtes réparties sur les deux pods du front,
+`/api/` répond encore après le remplacement des 3 pods du back.
+
+### Si ça bloque
+
+| Symptôme | Cause probable |
+| --- | --- |
+| `ErrImagePull`, `ImagePullBackOff` | Image du front absente de k3s : refaire 5A |
+| `CrashLoopBackOff`, avec `host not found in upstream "back"` dans les logs | Service `back` absent : `kubectl get service back` |
+| `EXTERNAL-IP` en `<pending>` | Port 80 déjà pris dans la VM, ou pod `svclb-front` bloqué |
+| La page s'affiche, mais le bouton donne `HTTP 502` ou `504` | Le front va bien : regarder les pods et l'EndpointSlice du back |
 
 ## Notions à expliquer
 
@@ -301,4 +403,4 @@ PC Windows (machine physique)
   pods de toutes les applications sur les nodes disponibles. On sépare les applications par namespace.
 - Notre node s'appelle `testk3s` car k3s a repris le hostname de la VM (`config.vm.hostname`).
 
-**Reprise : étape 5, déployer le front (image, Deployment, Service sur le port 80).**
+**Reprise : étape 6, casser et dépanner.**

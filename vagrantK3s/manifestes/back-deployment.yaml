@@ -33,7 +33,7 @@ kind: Deployment
 metadata:
   name: back          # les pods s'appelleront back-<ReplicaSet>-<hasard>
   labels:
-    app: back         # étiquette du Deployment lui-même
+    app: back         # simple rangement du Deployment : ne sert à aucun lien
 
 spec:
   # Combien de pods identiques. À passer à 3 pendant l'exercice.
@@ -50,7 +50,9 @@ spec:
   template:
     metadata:
       labels:
-        app: back     # étiquette collée sur chaque pod
+        # LIEN 2 : l'étiquette collée sur chaque pod. Elle est cherchée par le
+        # selector ci-dessus ET par celui du Service (back-service.yaml).
+        app: back
 
     spec:
       containers:     # une liste : un pod peut contenir plusieurs conteneurs
