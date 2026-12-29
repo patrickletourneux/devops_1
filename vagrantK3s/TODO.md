@@ -10,7 +10,7 @@ suivre le déploiement avec Freelens, et surtout **comprendre** chaque étape.
 - [x] Étape 3 : se connecter depuis Windows avec kubectl, puis Freelens
 - [x] Étape 4 : déployer le back
 - [x] Étape 5 : déployer le front
-- [ ] Étape 6 : casser et dépanner
+- [x] Étape 6 : casser et dépanner
 - [ ] Étape 7 : nouvelle version et retour en arrière
 - [ ] Étape 8 : tout automatiser avec Ansible
 
@@ -360,6 +360,279 @@ Vérifié : page ouverte et bouton utilisé depuis Windows, requêtes réparties
 | `EXTERNAL-IP` en `<pending>` | Port 80 déjà pris dans la VM, ou pod `svclb-front` bloqué |
 | La page s'affiche, mais le bouton donne `HTTP 502` ou `504` | Le front va bien : regarder les pods et l'EndpointSlice du back |
 
+## Étape 6 : casser et dépanner
+
+Quatre parties, avec un arrêt après chacune :
+
+- [x] 6A : la méthode, et une image introuvable (guidée)
+- [x] 6B : première enquête
+- [x] 6C : deux enquêtes où tous les pods sont `Running`
+- [x] 6D : les sondes, pour que Kubernetes détecte lui-même une app qui ne répond plus
+
+Chaque panne est un fichier de `pannes/` : la copie d'un bon manifeste, avec **une seule** erreur. Pour
+réparer, on réapplique le bon fichier de `manifestes/`. À partir de 6B, ne pas ouvrir le fichier de panne
+avant d'avoir cherché : l'agent donne la solution après.
+
+### La méthode
+
+Du plus large au plus précis :
+
+| Question | Commande |
+| --- | --- |
+| Qu'est-ce qui ne va pas ? | `kubectl get pods` : colonnes READY, STATUS, RESTARTS |
+| Pourquoi, selon Kubernetes ? | `kubectl describe pod <nom>` : les `Events`, tout en bas |
+| Pourquoi, selon l'application ? | `kubectl logs <nom>` ; ajouter `--previous` si le conteneur a redémarré |
+| Le Service trouve-t-il des pods ? | `kubectl get endpointslices -l kubernetes.io/service-name=back` |
+
+Et toujours : l'utilisateur final voit-il la panne ? `curl.exe http://192.168.56.12/api/`
+
+Parallèle Docker : `docker ps -a`, `docker inspect`, `docker logs`. Les **Events** n'ont pas d'équivalent
+direct : c'est le journal de ce que Kubernetes a tenté de faire pour ce pod. Il est effacé après une heure
+environ.
+
+### 6A. Une image introuvable
+
+Sous Windows, depuis `vagrantK3s/`. D'abord, vérifier que tout va bien avant de casser :
+
+```powershell
+$env:KUBECONFIG = "$PWD\kubeconfig\config"
+kubectl config current-context           # testk3s
+kubectl get deployments                  # back 3/3, front 2/2
+curl.exe http://192.168.56.12/api/       # hello i am backend
+```
+
+Casser, puis suivre la méthode :
+
+```powershell
+kubectl apply -f pannes/panne-1.yaml     # accepté : Kubernetes ne vérifie pas que l'image existe
+kubectl get pods -l app=back             # combien de pods ? lequel est en échec ?
+kubectl describe pod <nom du pod en échec>    # lire les Events, tout en bas
+kubectl logs <nom du pod en échec>       # que répond la commande, et pourquoi ?
+curl.exe http://192.168.56.12/api/       # l'app marche-t-elle encore ?
+kubectl get replicasets -l app=back      # deux ReplicaSets actifs : l'ancien et le nouveau
+```
+
+Réparer :
+
+```powershell
+kubectl apply -f manifestes/back-deployment.yaml
+kubectl rollout status deployment/back   # attend que le déploiement soit terminé
+kubectl get pods -l app=back             # 3 pods Running
+```
+
+À retenir :
+
+- Le pod existait, mais son conteneur n'a jamais démarré : rien dans `logs`, tout est dans `describe`.
+- Changer l'image, c'est demander une **nouvelle version**. Le Deployment fait alors un **rolling update** :
+  il crée un nouveau pod **en plus**, attend qu'il soit prêt, et seulement ensuite retire un ancien.
+- Ici, le nouveau pod n'est jamais prêt : le remplacement reste bloqué, et les 3 anciens pods continuent de
+  répondre. Une mauvaise version ne coupe donc pas l'app.
+- Les 3 pods sont identiques : en perdre un retire de la capacité, pas une fonctionnalité.
+
+Vérifié : erreur d'image trouvée par l'utilisateur ; après réparation, les 3 pods d'origine sont toujours là
+(4 h 35 d'âge, `RESTARTS` à 0) et `/api/` répond.
+
+### 6B. Première enquête
+
+Terminal 1, à laisser ouvert (y définir aussi `$env:KUBECONFIG`) :
+
+```powershell
+kubectl get pods -l app=back -w
+```
+
+Terminal 2 :
+
+```powershell
+kubectl apply -f pannes/panne-2.yaml
+```
+
+Suivre la méthode pour trouver la cause, puis réparer :
+
+```powershell
+kubectl apply -f manifestes/back-deployment.yaml
+kubectl rollout status deployment/back
+```
+
+À retenir :
+
+- La cause était dans `logs` : `Cannot find module '/app/absent.js'`. Dans un manifeste, `command:` remplace
+  la commande de démarrage de l'image (le `CMD` de notre Dockerfile).
+- `CrashLoopBackOff` : le conteneur démarre, plante, et Kubernetes attend de plus en plus longtemps (jusqu'à
+  5 minutes) avant de le relancer. Même pod, `RESTARTS` qui monte.
+- Conteneur jamais démarré : `describe`. Conteneur démarré puis planté : `logs`.
+- Sans sonde, un pod est « prêt » dès que son conteneur a démarré. Kubernetes a donc retiré un ancien pod,
+  alors que la nouvelle version plantait : il n'en restait que 2 sur 3.
+
+Vérifié : cause trouvée par l'utilisateur ; `/api/` répondait toujours, grâce aux 2 anciens pods.
+
+### 6C. Deux enquêtes où tous les pods sont `Running`
+
+Une panne à la fois : casser, chercher, réparer, puis passer à la suivante.
+
+```powershell
+kubectl apply -f pannes/panne-3.yaml     # puis, une fois réparé : pannes/panne-4.yaml
+kubectl get pods
+curl.exe -i http://192.168.56.12/api/    # -i : affiche aussi le code HTTP
+```
+
+Suivre le trajet d'une requête, maillon par maillon : front, Service `back`, pods du back. Réparer :
+
+```powershell
+kubectl apply -f manifestes/             # tout le dossier : seul ce qui a changé est modifié
+```
+
+À retenir :
+
+- **Panne 3** : le Service `back` cherchait `app=backend`, alors que les pods portent `app=back`. Sa liste de
+  pods (EndpointSlice) était vide. Kubernetes ne signale rien : un Service sans pod est valide.
+  Comparer `kubectl get service back -o wide` et `kubectl get pods --show-labels`.
+- **Panne 4** : la variable `PORT=4000` faisait écouter Express sur 4000, alors que le Service envoie sur
+  `targetPort: 3000`. Seul indice : `Backend listening on http://localhost:4000` dans les logs.
+- `containerPort` est une simple documentation : le laisser à 3000 n'a rien empêché.
+- `Running` veut dire « le processus tourne », pas « l'app répond ». Les 3 bons pods ont donc été remplacés
+  par 3 mauvais, sans aucune alerte. C'est ce que les sondes vont corriger (6D).
+- Les logs du **front** montrent l'échec (`502`, `Connection refused`) quand ceux du back n'ont rien.
+
+Vérifié : les deux causes ont été trouvées par l'utilisateur (endpoints vides, puis port 4000 dans les logs).
+
+### 6D. Les sondes
+
+Une **sonde** est un test que Kubernetes fait lui-même, en continu, sur chaque pod. C'est le kubelet, l'agent
+de k3s sur le node, qui appelle directement l'IP du pod. Parallèle Docker : `healthcheck`.
+
+| Sonde | Question | Si le test échoue |
+| --- | --- | --- |
+| **readinessProbe** | Peut-il recevoir des requêtes ? | Pod à `0/1`, retiré du Service ; conteneur **pas** redémarré |
+| **livenessProbe** | Faut-il le relancer ? | Conteneur redémarré, dans le même pod |
+
+Le back a les deux, le front seulement la première, sur `/`. Une sonde teste **son** application, pas celles
+dont elle dépend : tester `/api/` ferait tomber le front en même temps que le back.
+
+Mettre les sondes en place :
+
+```powershell
+kubectl apply -f manifestes/
+kubectl rollout status deployment/back
+kubectl rollout status deployment/front
+kubectl describe deployment back         # lignes Liveness et Readiness
+```
+
+Expérience 1, la panne 4 avec les sondes :
+
+```powershell
+kubectl apply -f pannes/panne-5.yaml
+kubectl get pods -l app=back             # attendre 30 s, et comparer avec la panne 4
+kubectl describe pod <nom du nouveau pod>     # les Events
+curl.exe http://192.168.56.12/api/
+kubectl apply -f manifestes/             # réparer
+```
+
+Expérience 2, une app gelée. Sous Windows, laisser ouvert `kubectl get pods -l app=back -w`. Dans la VM :
+
+```bash
+# Met en pause le plus ancien processus du back : il existe toujours, mais ne répond plus
+sudo kill -STOP $(pgrep -o -f '^node index.js')
+```
+
+Rien à réparer : observer pendant environ une minute et demie.
+
+À retenir :
+
+- **Expérience 1** : le mauvais pod reste à `0/1`, les 3 bons pods sont conservés et `/api/` répond. La même
+  erreur, sans sonde (panne 4), avait remplacé les 3 bons pods.
+- **Expérience 2** : le pod gelé est relancé tout seul. Son nom ne change pas, `RESTARTS` augmente.
+- Conteneur **relancé** : même pod, même nom (kubelet). Pod **remplacé** : nouveau nom (ReplicaSet).
+- Relancer répare une app bloquée, pas une mauvaise configuration.
+- Dans les Events, `connection refused` : rien n'écoute sur ce port. `context deadline exceeded` : l'app
+  ne répond pas à temps.
+
+Vérifié : back à 3/3 et front à 2/2 avec leurs sondes, les deux expériences ont donné le résultat attendu, et
+le cluster correspond aux fichiers (`kubectl diff -f manifestes/` ne montre rien).
+
+### Si ça bloque
+
+| Symptôme | Où chercher |
+| --- | --- |
+| `ErrImagePull`, `ImagePullBackOff` | `describe pod` : nom ou tag de l'image, import dans k3s |
+| `CrashLoopBackOff` | `logs`, avec `--previous` si besoin |
+| `Running` mais `0/1` | `describe pod` : message de la readinessProbe |
+| `Running`, `1/1`, mais l'app ne répond pas | Endpoints du Service, puis ports, puis logs du front et du back |
+| `localhost:8080` refusé | `$env:KUBECONFIG` absent de ce terminal |
+
+## Étape 7 : nouvelle version et retour en arrière
+
+À préparer. Idée pour la version 1.1 du back : écrire une ligne de log par requête reçue. Code à ajouter dans
+`index.js`, juste après la ligne `const PORT = ...`, donc avant les routes :
+
+```js
+// Écrit une ligne par requête reçue (visible avec "kubectl logs" ou
+// "docker compose logs"). Placé avant les routes, pour s'exécuter à chaque fois.
+app.use((req, res, next) => {
+  const agent = req.get('user-agent') || ''
+  // Ignore les sondes de Kubernetes, qui rempliraient les logs
+  if (!agent.startsWith('kube-probe')) {
+    console.log(`${req.method} ${req.url}`)
+  }
+  next() // passe à la suite ; sans lui, la requête resterait bloquée
+})
+```
+
+À décider au début de l'étape : où mettre ce code, puisque `../vagrantDockerCompose` ne doit pas être modifié
+(par exemple, une copie du back dans `vagrantK3s/`).
+
+## Commandes kubectl
+
+Presque toutes les commandes ont la même forme :
+
+```
+kubectl  <verbe>  <type d'objet>  <nom>
+kubectl  describe  deployment      back
+```
+
+Ces verbes marchent avec presque tous les types (`pod`, `node`, `deployment`, `service`, `namespace`...) :
+
+| Verbe | Rôle | Exemple |
+| --- | --- | --- |
+| `get` | Lister | `kubectl get pods` |
+| `describe` | Détailler, avec les Events | `kubectl describe service back` |
+| `apply -f` | Créer ou modifier depuis un fichier | `kubectl apply -f manifestes/back-service.yaml` |
+| `delete` | Supprimer | `kubectl delete pod <nom>` |
+
+D'autres sont réservés à ce qui tourne ou se déploie :
+
+| Verbe | Rôle | Exemple |
+| --- | --- | --- |
+| `logs` | Messages de l'application | `kubectl logs deployment/back` |
+| `exec` | Lancer une commande dans un conteneur | `kubectl exec deployment/back -- ls` |
+| `rollout` | Suivre une mise à jour | `kubectl rollout status deployment/back` |
+
+Options utiles avec `get` :
+
+| Option | Effet |
+| --- | --- |
+| `-A` | Tous les namespaces |
+| `-n kube-system` | Un namespace précis |
+| `-l app=back` | Seulement les objets qui portent ce label |
+| `-o wide` | Plus de colonnes, dont l'IP et le node |
+| `-w` | Suivre les changements en direct (Ctrl+C pour arrêter) |
+
+Chaque objet ne montre que ce dont il est responsable :
+
+| Commande | Ce qu'on y trouve |
+| --- | --- |
+| `kubectl describe deployment back` | Stratégie de mise à jour, nombre de pods voulu |
+| `kubectl describe pod <nom>` | Image, état du conteneur, Events du pod |
+| `kubectl describe service back` | Selector, IP, pods trouvés |
+
+Pour retrouver le reste sans l'apprendre par cœur :
+
+```powershell
+kubectl api-resources                       # tous les types d'objets et leurs abréviations
+kubectl get po,deploy,svc                   # abréviations : pods, deployments, services
+kubectl explain deployment.spec.strategy    # documentation d'un champ de manifeste
+kubectl get --help                          # exemples pour un verbe
+```
+
 ## Notions à expliquer
 
 L'agent les explique à l'utilisateur, puis coche quand c'est compris.
@@ -376,6 +649,11 @@ Pendant l'étape 4, au moment de s'en servir :
 - [x] Manifeste
 - [x] Deployment et ReplicaSet
 - [x] Service (dont LoadBalancer)
+
+Pendant l'étape 6 :
+
+- [x] Events, et la méthode de diagnostic
+- [x] Sondes (readinessProbe et livenessProbe)
 
 ### Définitions
 
@@ -403,4 +681,4 @@ PC Windows (machine physique)
   pods de toutes les applications sur les nodes disponibles. On sépare les applications par namespace.
 - Notre node s'appelle `testk3s` car k3s a repris le hostname de la VM (`config.vm.hostname`).
 
-**Reprise : étape 6, casser et dépanner.**
+**Reprise : étape 7, nouvelle version et retour en arrière.**

@@ -1,0 +1,59 @@
+# =============================================================================
+# PANNE 5 (expérience) : la panne 4, mais AVEC les sondes
+# =============================================================================
+#
+# Même erreur que panne-4.yaml : Express écoute sur 4000 au lieu de 3000.
+# La seule différence : les sondes de manifestes/back-deployment.yaml.
+# Question : Kubernetes va-t-il encore remplacer les 3 bons pods ?
+#
+# Appliquer d'abord les bons manifestes, avec leurs sondes.
+#
+# Commandes (sous Windows, depuis vagrantK3s/, avec $env:KUBECONFIG défini) :
+#   Casser  : kubectl apply -f pannes/panne-5.yaml
+#   Réparer : kubectl apply -f manifestes/
+# -----------------------------------------------------------------------------
+
+apiVersion: apps/v1
+kind: Deployment
+
+metadata:
+  name: back
+  labels:
+    app: back
+
+spec:
+  replicas: 3
+
+  selector:
+    matchLabels:
+      app: back
+
+  template:
+    metadata:
+      labels:
+        app: back
+
+    spec:
+      containers:
+        - name: back
+          image: testk3s-back:1.0
+          imagePullPolicy: IfNotPresent
+          env:                   # L'ERREUR, la même que dans la panne 4
+            - name: PORT
+              value: "4000"
+          ports:
+            - containerPort: 3000
+          readinessProbe:
+            httpGet:
+              path: /
+              port: 3000
+            periodSeconds: 5
+            timeoutSeconds: 2
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /
+              port: 3000
+            periodSeconds: 10
+            timeoutSeconds: 2
+            failureThreshold: 3

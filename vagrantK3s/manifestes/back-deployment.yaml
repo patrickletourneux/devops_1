@@ -71,3 +71,36 @@ spec:
           # EXPOSE dans le Dockerfile : cela n'ouvre rien vers Windows.
           ports:
             - containerPort: 3000
+
+          # LES SONDES (étape 6D) : Kubernetes teste lui-même l'app.
+          # Sans elles, un pod est "prêt" dès que son conteneur a démarré, même
+          # si l'app ne répond pas (panne 4).
+          # Qui teste : le kubelet, l'agent de k3s sur le node. Il appelle
+          # directement l'IP du pod, sans passer par le front ni par le Service.
+          # Réussi : l'app répond avec un code HTTP de 200 à 399, à temps.
+          # Parallèle Docker : "healthcheck" dans Compose.
+
+          # readinessProbe : "peut-il recevoir des requêtes ?"
+          # Si non : le pod passe à 0/1 et le Service ne lui envoie plus rien. Le
+          # conteneur n'est PAS redémarré. Pendant une mise à jour, les anciens
+          # pods restent tant que le nouveau n'est pas prêt.
+          readinessProbe:
+            httpGet:
+              path: /             # répond "hello i am backend"
+              port: 3000          # le même port que targetPort dans le Service
+            periodSeconds: 5      # un test toutes les 5 secondes
+            timeoutSeconds: 2     # sans réponse en 2 secondes : échec
+            failureThreshold: 3   # 3 échecs de suite : plus prêt (environ 15 s)
+
+          # livenessProbe : "faut-il le relancer ?"
+          # Si oui : le conteneur est redémarré, dans le même pod (RESTARTS +1).
+          # Utile pour une app bloquée, qui tourne sans plus répondre.
+          # Moins fréquente que l'autre : on arrête d'abord d'envoyer des
+          # requêtes, et on ne redémarre que si le problème dure.
+          livenessProbe:
+            httpGet:
+              path: /
+              port: 3000
+            periodSeconds: 10
+            timeoutSeconds: 2
+            failureThreshold: 3   # 3 échecs de suite : redémarrage (environ 30 s)

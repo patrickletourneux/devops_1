@@ -64,3 +64,16 @@ spec:
           # utilisent le port 80 sans conflit : chacun a sa propre IP.
           ports:
             - containerPort: 80
+
+          # La sonde (étape 6D) : expliquée dans back-deployment.yaml.
+          # On teste "/", la page servie par nginx, et surtout PAS "/api/" : cet
+          # appel dépend du back. Si le back tombait, les pods du front seraient
+          # retirés aussi, et l'utilisateur n'aurait même plus la page.
+          # Règle : une sonde teste SON application, pas celles dont elle dépend.
+          readinessProbe:
+            httpGet:
+              path: /
+              port: 80
+            periodSeconds: 5
+            timeoutSeconds: 2
+            failureThreshold: 3

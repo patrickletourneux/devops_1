@@ -1,0 +1,39 @@
+# =============================================================================
+# PANNE 2 (enquête) : NE PAS LIRE LA SUITE DU FICHIER avant d'avoir cherché
+# =============================================================================
+#
+# Copie de manifestes/back-deployment.yaml, avec UNE SEULE erreur.
+#
+# Commandes (sous Windows, depuis vagrantK3s/, avec $env:KUBECONFIG défini) :
+#   Casser  : kubectl apply -f pannes/panne-2.yaml
+#   Réparer : kubectl apply -f manifestes/back-deployment.yaml
+# -----------------------------------------------------------------------------
+
+apiVersion: apps/v1
+kind: Deployment
+
+metadata:
+  name: back
+  labels:
+    app: back
+
+spec:
+  replicas: 3
+
+  selector:
+    matchLabels:
+      app: back
+
+  template:
+    metadata:
+      labels:
+        app: back
+
+    spec:
+      containers:
+        - name: back
+          image: testk3s-back:1.0
+          imagePullPolicy: IfNotPresent
+          command: ["node", "absent.js"]
+          ports:
+            - containerPort: 3000

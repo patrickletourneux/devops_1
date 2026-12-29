@@ -1,0 +1,29 @@
+# =============================================================================
+# PANNE 3 (enquête) : NE PAS LIRE LA SUITE DU FICHIER avant d'avoir cherché
+# =============================================================================
+#
+# Copie d'un fichier de manifestes/, avec UNE SEULE erreur.
+#
+# Commandes (sous Windows, depuis vagrantK3s/, avec $env:KUBECONFIG défini) :
+#   Casser  : kubectl apply -f pannes/panne-3.yaml
+#   Réparer : kubectl apply -f manifestes/
+#             (tout le dossier : seul ce qui a changé est modifié)
+# -----------------------------------------------------------------------------
+
+apiVersion: v1
+kind: Service
+
+metadata:
+  name: back
+  labels:
+    app: back
+
+spec:
+  type: LoadBalancer
+
+  selector:
+    app: backend
+
+  ports:
+    - port: 3000
+      targetPort: 3000

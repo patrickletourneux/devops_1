@@ -1,0 +1,44 @@
+# =============================================================================
+# PANNE 1 (guidée) : une image introuvable
+# =============================================================================
+#
+# Copie de manifestes/back-deployment.yaml, avec UNE SEULE erreur : le tag de
+# l'image. "testk3s-back:9.9" n'a jamais été construite ni importée dans k3s.
+# Dans la vraie vie : une faute de frappe, ou un import oublié.
+#
+# Le Deployment porte le même nom ("back") que le vrai : ce fichier ne crée donc
+# pas une deuxième app, il MODIFIE celle qui tourne.
+#
+# Commandes (sous Windows, depuis vagrantK3s/, avec $env:KUBECONFIG défini) :
+#   Casser  : kubectl apply -f pannes/panne-1.yaml
+#   Réparer : kubectl apply -f manifestes/back-deployment.yaml
+# Réparer, c'est simplement redonner à Kubernetes le bon état voulu.
+# -----------------------------------------------------------------------------
+
+apiVersion: apps/v1
+kind: Deployment
+
+metadata:
+  name: back
+  labels:
+    app: back
+
+spec:
+  replicas: 3
+
+  selector:
+    matchLabels:
+      app: back
+
+  template:
+    metadata:
+      labels:
+        app: back
+
+    spec:
+      containers:
+        - name: back
+          image: testk3s-back:9.9        # L'ERREUR : ce tag n'existe pas
+          imagePullPolicy: IfNotPresent  # absente de k3s, donc à télécharger
+          ports:
+            - containerPort: 3000
