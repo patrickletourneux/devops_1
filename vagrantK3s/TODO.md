@@ -11,7 +11,7 @@ suivre le déploiement avec Freelens, et surtout **comprendre** chaque étape.
 - [x] Étape 4 : déployer le back
 - [x] Étape 5 : déployer le front
 - [x] Étape 6 : casser et dépanner
-- [ ] Étape 7 : nouvelle version et retour en arrière
+- [x] Étape 7 : nouvelle version et retour en arrière
 - [ ] Étape 8 : tout automatiser avec Ansible
 
 Ensuite, selon l'envie : Ingress, registre d'images, ConfigMap et Secret, volumes, Helm,
@@ -28,7 +28,8 @@ sur l'autre node. Vérifier d'abord que le PC a assez de mémoire.
 - **Le vocabulaire Kubernetes est nouveau pour l'utilisateur** : l'agent explique chaque notion avant de
   s'en servir, avec des mots simples, un parallèle Docker et un exemple visible dans le cluster.
 - Fichiers très commentés, en français, avec le parallèle Docker / Compose.
-- Ne pas modifier `../vagrantDockerCompose` (monté en lecture seule sous `/app`).
+- Ne pas modifier `../vagrantDockerCompose` (monté en lecture seule sous `/app`), sauf `back/index.js`, qui
+  contient la version 1.1 du back depuis l'étape 7.
 - D'abord à la main, Ansible à l'étape 8.
 - Pas de `vagrant destroy` sans l'accord de l'utilisateur.
 
@@ -193,6 +194,8 @@ sudo k3s crictl images | grep testk3s           # docker.io/library/testk3s-back
 - Tag `1.0` et pas `latest` : avec `latest`, Kubernetes cherche par défaut à télécharger l'image à chaque
   démarrage de pod, et échouerait puisqu'elle n'est sur aucun registre.
 - Si le code du back change, il faut refaire le build **et** l'import.
+- Depuis l'étape 7, `/app/back` contient le code de la 1.1 : ne plus relancer le build avec le tag `1.0`, qui
+  contiendrait alors le mauvais code.
 
 Vérifié : `testk3s-back:1.0` est dans le stock d'images de k3s.
 
@@ -561,24 +564,130 @@ le cluster correspond aux fichiers (`kubectl diff -f manifestes/` ne montre rien
 
 ## Étape 7 : nouvelle version et retour en arrière
 
-À préparer. Idée pour la version 1.1 du back : écrire une ligne de log par requête reçue. Code à ajouter dans
-`index.js`, juste après la ligne `const PORT = ...`, donc avant les routes :
+Trois parties, avec un arrêt après chacune :
 
-```js
-// Écrit une ligne par requête reçue (visible avec "kubectl logs" ou
-// "docker compose logs"). Placé avant les routes, pour s'exécuter à chaque fois.
-app.use((req, res, next) => {
-  const agent = req.get('user-agent') || ''
-  // Ignore les sondes de Kubernetes, qui rempliraient les logs
-  if (!agent.startsWith('kube-probe')) {
-    console.log(`${req.method} ${req.url}`)
-  }
-  next() // passe à la suite ; sans lui, la requête resterait bloquée
-})
+- [x] 7A : construire l'image 1.1 et l'apporter à k3s
+- [x] 7B : déployer la 1.1, sans coupure
+- [x] 7C : revenir à la 1.0, puis remettre la 1.1
+
+La version 1.1 du back écrit une ligne de log par requête reçue et répond `hello i am backend 1.1`. Son code
+est dans `../vagrantDockerCompose/back/index.js`.
+
+### 7A. Construire l'image 1.1
+
+Une image est **figée** : on ne modifie pas la 1.0, on construit la 1.1 à côté. k3s garde les deux, et c'est ce
+qui rendra le retour en arrière possible.
+
+Dans la VM (`vagrant ssh`) :
+
+```bash
+grep 1.1 /app/back/index.js                    # la VM voit bien le nouveau code
+docker build -t testk3s-back:1.1 /app/back
+docker save testk3s-back:1.1 | sudo k3s ctr images import -
+sudo k3s crictl images | grep testk3s-back     # 1.0 ET 1.1
 ```
 
-À décider au début de l'étape : où mettre ce code, puisque `../vagrantDockerCompose` ne doit pas être modifié
-(par exemple, une copie du back dans `vagrantK3s/`).
+Sous Windows :
+
+```powershell
+curl.exe http://192.168.56.12/api/             # toujours sans "1.1"
+```
+
+Importer n'est pas déployer : l'état voulu, enregistré dans k3s, demande encore la 1.0.
+
+`CACHED` pendant le build : Docker réutilise une couche déjà construite. Dès qu'une couche change, **toutes les
+suivantes** sont refaites. On place donc en haut du Dockerfile ce qui change rarement (les dépendances), et en bas
+ce qui change souvent (le code).
+
+Vérifié : `testk3s-back:1.0` et `testk3s-back:1.1` sont dans k3s, avec des identifiants différents.
+
+### 7B. Déployer la 1.1
+
+Fichier modifié : `manifestes/back-deployment.yaml` (tag `1.1`, `strategy` écrite et commentée, annotation
+`kubernetes.io/change-cause`).
+
+Sous Windows, depuis `vagrantK3s/`. Terminal 1, à laisser tourner (Ctrl+C pour arrêter) :
+
+```powershell
+# Appelle l'app environ 3 fois par seconde, et affiche la réponse et le code HTTP
+while ($true) { curl.exe -s -m 2 -w " %{http_code}\n" http://192.168.56.12/api/; Start-Sleep -Milliseconds 300 }
+```
+
+Terminal 2 :
+
+```powershell
+$env:KUBECONFIG = "$PWD\kubeconfig\config"
+kubectl apply -f manifestes/back-deployment.yaml
+kubectl rollout status deployment/back
+kubectl get replicasets -l app=back -o wide     # celui de la 1.1 à 3 pods, les anciens à 0
+kubectl logs -l app=back --prefix -f            # une ligne par requête, sans les sondes
+```
+
+Attendu : les deux réponses se mélangent un moment, puis seulement `1.1`, toujours avec le code `200`. Les anciens
+pods restent environ 30 s en `Terminating`, car `index.js` ne gère pas le signal d'arrêt.
+
+À retenir : pendant la mise à jour, les deux versions répondent **en même temps**. Elles doivent donc être
+compatibles entre elles.
+
+Vérifié : 3 pods en 1.1, que des `200` pendant la mise à jour, une ligne de log par requête et aucune sonde dans les
+logs. L'ancien ReplicaSet de la 1.0 est à 0 pod.
+
+### 7C. Revenir en arrière
+
+Un ReplicaSet à 0 pod est une **recette gardée de côté** : le modèle de pod d'une ancienne version. Revenir en
+arrière, c'est lui redemander 3 pods. Ce sont de nouveaux pods, pas les anciens redémarrés.
+
+L'historique contient aussi les pannes de l'étape 6 : une révision n'est donc pas forcément une bonne version. Au
+moment de la 7B, la bonne 1.0, avec ses sondes, est la révision **12**.
+
+Terminal 1 : la même boucle. Terminal 2 :
+
+```powershell
+kubectl rollout history deployment/back                  # contient aussi les pannes de l'étape 6
+kubectl rollout history deployment/back --revision=<N>   # vérifier l'image ET les sondes avant de revenir
+kubectl rollout undo deployment/back --to-revision=<N>
+kubectl rollout status deployment/back
+```
+
+Constater l'écart entre le fichier et le cluster, dans la VM (sous Windows, `kubectl diff` a besoin d'un programme
+`diff`, qui n'est pas dans le PATH) :
+
+```bash
+sudo kubectl diff -f /vagrant/manifestes/       # le fichier dit 1.1, le cluster 1.0
+```
+
+Puis, sous Windows, remettre la 1.1 :
+
+```powershell
+kubectl apply -f manifestes/
+```
+
+À retenir :
+
+- Le retour est rapide : l'ancien ReplicaSet existe encore, à 0 pod, et l'image 1.0 est toujours dans k3s.
+- `undo` est un geste d'urgence : il ne modifie pas le fichier, et le prochain `apply` redéploie la 1.1. Pour un
+  retour durable, corriger le manifeste (ou `git revert`), puis refaire `apply`.
+- `undo` ramène le modèle des pods, pas le reste : les données d'une base, par exemple, ne reviennent pas.
+- Une révision réutilisée change de numéro : la 12 est devenue la 14, puis la 13 est devenue la 15. Le numéro le
+  plus haut est toujours la version actuelle.
+
+Vérifié : retour à la 1.0, puis 1.1 remise avec `apply`. Back à 3/3 en 1.1, et `kubectl diff` ne montre rien.
+
+### Conséquences de la 1.1
+
+- La VM `testperso` garde l'ancien back jusqu'au prochain `docker compose up -d --build`.
+- Les pannes 2, 4 et 5 visent l'image `1.0` : les rejouer changerait aussi la version.
+- L'étape 8 (Ansible) devra construire et importer la `1.1`.
+
+### Si ça bloque
+
+| Symptôme | Cause probable |
+| --- | --- |
+| `grep` ne trouve rien | `index.js` non enregistré, ou `/app` non monté (`ls /app/back`) |
+| `ErrImagePull`, `ImagePullBackOff` sur le nouveau pod | Image `1.1` absente de k3s : refaire 7A. Les anciens pods répondent encore |
+| `rollout status` ne se termine pas | Le nouveau pod n'est pas prêt : `kubectl get pods`, puis `describe pod` |
+| La réponse reste sans `1.1` après le déploiement | Image construite avant la modification du code : comparer avec `grep`, refaire 7A |
+| `undo` ramène une version en panne | Mauvaise révision choisie : vérifier avec `--revision=<N>` |
 
 ## Commandes kubectl
 
@@ -681,4 +790,4 @@ PC Windows (machine physique)
   pods de toutes les applications sur les nodes disponibles. On sépare les applications par namespace.
 - Notre node s'appelle `testk3s` car k3s a repris le hostname de la VM (`config.vm.hostname`).
 
-**Reprise : étape 7, nouvelle version et retour en arrière.**
+**Reprise : étape 8, tout automatiser avec Ansible.**

@@ -34,9 +34,15 @@ metadata:
   name: back          # les pods s'appelleront back-<ReplicaSet>-<hasard>
   labels:
     app: back         # simple rangement du Deployment : ne sert à aucun lien
+  annotations:
+    # Une annotation est une note attachée à l'objet. Contrairement à un label,
+    # elle ne sert pas à le retrouver. Celle-ci s'affiche dans l'historique :
+    #   kubectl rollout history deployment/back
+    # À mettre à jour à la main, en même temps que l'image.
+    kubernetes.io/change-cause: "back 1.1 : une ligne de log par requête"
 
 spec:
-  # Combien de pods identiques. À passer à 3 pendant l'exercice.
+  # Combien de pods identiques.
   replicas: 3
 
   # Comment le Deployment reconnaît SES pods : par leur label, pas par leur nom.
@@ -46,7 +52,22 @@ spec:
     matchLabels:
       app: back
 
+  # COMMENT passer d'une version à l'autre (étape 7).
+  # RollingUpdate : remplacer les pods un par un, sans couper l'app. C'est déjà
+  # le comportement par défaut ; on l'écrit ici pour le rendre visible.
+  # L'autre choix, Recreate, arrête tous les anciens pods AVANT de créer les
+  # nouveaux : l'app est coupée, comme avec "docker compose up" pour un service.
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1         # au plus 1 pod en plus des 3 pendant la mise à jour
+      maxUnavailable: 0   # jamais moins de 3 pods prêts
+  # Donc : créer 1 nouveau pod, attendre que sa readinessProbe réussisse,
+  # retirer 1 ancien pod, et recommencer jusqu'au dernier.
+
   # Le modèle des pods : chaque pod créé en est une copie.
+  # Changer quoi que ce soit dans ce modèle (l'image, par exemple) crée une
+  # nouvelle version : un nouveau ReplicaSet, et une ligne dans l'historique.
   template:
     metadata:
       labels:
@@ -58,11 +79,12 @@ spec:
       containers:     # une liste : un pod peut contenir plusieurs conteneurs
         - name: back
 
-          # L'image importée dans k3s à l'étape 4A.
-          image: testk3s-back:1.0
+          # L'image importée dans k3s à l'étape 7A (la 1.0 l'a été à l'étape 4A).
+          # Changer ce tag, puis refaire "apply", c'est déployer une version.
+          image: testk3s-back:1.1
 
           # IfNotPresent : ne télécharger l'image que si k3s ne l'a pas déjà.
-          # C'est déjà le comportement par défaut avec un tag comme "1.0",
+          # C'est déjà le comportement par défaut avec un tag comme "1.1",
           # mais avec "latest" ce serait "Always" : k3s chercherait l'image sur
           # Docker Hub, ne la trouverait pas, et le pod ne démarrerait pas.
           imagePullPolicy: IfNotPresent
@@ -86,7 +108,7 @@ spec:
           # pods restent tant que le nouveau n'est pas prêt.
           readinessProbe:
             httpGet:
-              path: /             # répond "hello i am backend"
+              path: /             # répond "hello i am backend 1.1"
               port: 3000          # le même port que targetPort dans le Service
             periodSeconds: 5      # un test toutes les 5 secondes
             timeoutSeconds: 2     # sans réponse en 2 secondes : échec
