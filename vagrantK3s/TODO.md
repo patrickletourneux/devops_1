@@ -12,7 +12,7 @@ suivre le déploiement avec Freelens, et surtout **comprendre** chaque étape.
 - [x] Étape 5 : déployer le front
 - [x] Étape 6 : casser et dépanner
 - [x] Étape 7 : nouvelle version et retour en arrière
-- [ ] Étape 8 : tout automatiser avec Ansible
+- [x] Étape 8 : tout automatiser avec Ansible
 
 Ensuite, selon l'envie : Ingress, registre d'images, ConfigMap et Secret, volumes, Helm,
 Prometheus/Grafana, CI/CD, deuxième node.
@@ -694,8 +694,8 @@ Vérifié : retour à la 1.0, puis 1.1 remise avec `apply`. Back à 3/3 en 1.1, 
 Trois parties, avec un arrêt après chacune :
 
 - [x] 8A : k3s et le kubeconfig (`ansible/tasks/k3s.yml`, `ansible/tasks/kubeconfig.yml`)
-- [ ] 8B : les images et l'app (`ansible/tasks/images.yml`, `ansible/tasks/app.yml`)
-- [ ] 8C : la preuve, en repartant du snapshot `avant-k3s`
+- [x] 8B : les images et l'app (`ansible/tasks/images.yml`, `ansible/tasks/app.yml`)
+- [x] 8C : la preuve, en repartant du snapshot `avant-k3s`
 
 But : `vagrant provision` refait seul les étapes 2 à 7, et ne change rien quand tout est déjà en place.
 
@@ -754,6 +754,47 @@ kubectl get deployments                       # back 3/3
 - Qui corrige quoi : un **pod supprimé** est remplacé par Kubernetes, tout seul. Un **Deployment modifié à la main**
   reste modifié jusqu'au prochain `apply`, car c'est l'état voulu lui-même qui a changé.
 
+Vérifié : back passé de 3 à 1 pod à la main, puis remis à 3 par `vagrant provision` ; `/api/` répond.
+
+### 8C. La preuve : repartir sans k3s
+
+Le snapshot `avant-k3s` ramène la VM à la fin de l'étape 1 : Docker est là, mais ni k3s, ni images, ni app. Les fichiers
+de `vagrantK3s/` sont sous Windows : ils ne reviennent pas en arrière.
+
+```powershell
+vagrant snapshot list                              # avant-ansible doit exister : c'est le retour possible
+vagrant snapshot restore avant-k3s --no-provision  # --no-provision : ne pas lancer Ansible tout de suite
+
+vagrant ssh -c "date"                              # heure UTC : 1 h de moins qu'en France l'hiver
+vagrant ssh -c "systemctl is-active k3s"           # inactive : k3s n'est pas installé
+curl.exe -m 5 http://192.168.56.12/api/            # échec attendu
+
+vagrant provision                                  # k3s, kubeconfig, images, app : plusieurs minutes
+vagrant provision                                  # changed=0
+
+$env:KUBECONFIG = "$PWD\kubeconfig\config"
+kubectl get nodes,deployments,services
+curl.exe http://192.168.56.12/api/                 # hello i am backend 1.1
+```
+
+Puis ouvrir `http://192.168.56.12`, cliquer sur « Tester le backend », et se reconnecter à `testk3s` dans Freelens.
+
+- Si `date` affiche encore la date du snapshot, attendre une minute et recommencer : avec une mauvaise heure, `apt` et
+  HTTPS peuvent échouer.
+- C'est un **nouveau cluster** : l'historique des versions est vide, et la 1.0 du back n'y est pas. `rollout undo` n'a
+  donc rien à reprendre, et les pannes 2, 4 et 5, qui visent la `1.0`, donneraient `ErrImagePull`.
+- Revenir à l'ancien cluster : `vagrant snapshot restore avant-ansible --no-provision`, puis `vagrant provision`, qui
+  remet le bon kubeconfig.
+
+À retenir :
+
+- L'historique des versions est dans la base du cluster, pas dans les fichiers : il disparaît avec lui. La référence
+  durable, c'est Git.
+- Le handler est ignoré à la première installation : k3s démarre directement avec la bonne configuration.
+
+Vérifié : tout est reconstruit en un seul `vagrant provision` (un peu plus de 5 minutes), rien n'est réinstallé ni
+reconstruit au second. Back à 3/3, front à 2/2, `/api/` répond, Freelens reconnecté après l'avoir quitté complètement.
+
 ### Si ça bloque
 
 | Symptôme | Cause probable |
@@ -762,6 +803,7 @@ kubectl get deployments                       # back 3/3
 | Une tâche est `failed` avec `censored` | `no_log` cache le détail : retirer cette ligne le temps de chercher, puis la remettre |
 | `changed` à chaque passage | Tâche non idempotente : lire son nom dans la sortie |
 | Échec sur « Attendre que tous les pods soient prêts » | Nouvelle version en panne : méthode de l'étape 6 |
+| Freelens : `certificate signed by unknown authority`, alors que `kubectl` marche | Freelens garde l'ancien certificat en mémoire : le quitter **complètement** (icône près de l'horloge), puis le rouvrir |
 | Code modifié, mais ancienne réponse | Tag non changé dans le manifeste : rien n'a été construit |
 
 ## Commandes kubectl
@@ -865,4 +907,4 @@ PC Windows (machine physique)
   pods de toutes les applications sur les nodes disponibles. On sépare les applications par namespace.
 - Notre node s'appelle `testk3s` car k3s a repris le hostname de la VM (`config.vm.hostname`).
 
-**Reprise : étape 8B, lancer `vagrant provision`, puis créer un écart et relancer.**
+**Reprise : les 8 étapes sont terminées. Choisir la suite dans la liste sous « Avancement ».**
