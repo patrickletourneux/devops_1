@@ -3,8 +3,19 @@
 # Playbook de la VM testk3s : ce qu'Ansible installe dans la VM
 # =============================================================================
 #
-# Pour l'instant : Docker seulement. k3s sera d'abord installé à la main
-# (étape 2), pour comprendre ce qu'on fait, puis automatisé ici (étape 8).
+# Lancé par Vagrant, à l'intérieur de la VM :
+#   vagrant up          à la création de la VM seulement
+#   vagrant provision   à la demande, sur une VM allumée
+#
+# Il refait, dans l'ordre, ce qu'on a d'abord fait à la main :
+#   1. Docker                          (étape 1)
+#   2. k3s                             (étape 2)
+#   3. le kubeconfig pour Windows      (étape 3)
+#   4. les images du back et du front  (étapes 4A, 5A et 7A)
+#   5. l'app dans Kubernetes           (étapes 4 à 7)
+#
+# On peut le relancer sans risque : il ne modifie que ce qui n'est pas dans
+# l'état voulu. Quand tout est en place, le résumé final affiche "changed=0".
 #
 # Pourquoi Docker, alors que Kubernetes va lancer les conteneurs ?
 # Ce sont deux métiers différents :
@@ -17,7 +28,48 @@
   hosts: all
   become: true  # les tâches tournent en root (sudo)
 
+  # Les variables, utilisées dans les tâches sous la forme {{ nom }}.
+  vars:
+    # Version figée : la même installation aujourd'hui et dans six mois.
+    k3s_version: v1.37.4+k3s1
+
+    # L'adresse du cluster, lue dans k3s/config.yaml (ligne "node-ip") pour ne
+    # pas l'écrire à deux endroits.
+    k3s_ip: "{{ (lookup('ansible.builtin.file', '/vagrant/k3s/config.yaml') | from_yaml)['node-ip'] }}"
+
+    # Les images de l'app. "nom" est à la fois le dossier du code (/app/back) et
+    # le nom du Deployment. "image" (nom et tag) est lue dans le manifeste : pour
+    # changer de version, il n'y a que le manifeste à modifier.
+    images:
+      - nom: back
+        image: "{{ (lookup('ansible.builtin.file', '/vagrant/manifestes/back-deployment.yaml') | from_yaml).spec.template.spec.containers[0].image }}"
+      - nom: front
+        image: "{{ (lookup('ansible.builtin.file', '/vagrant/manifestes/front-deployment.yaml') | from_yaml).spec.template.spec.containers[0].image }}"
+
   tasks:
     # On réutilise tel quel le fichier écrit pour la VM testperso.
     # /app est le dossier ../vagrantDockerCompose, monté par le Vagrantfile.
     - import_tasks: /app/ansible/tasks/docker.yml
+
+    - import_tasks: tasks/k3s.yml
+
+    # Après k3s.yml : c'est k3s qui crée le kubeconfig d'origine.
+    - import_tasks: tasks/kubeconfig.yml
+
+    # Avant app.yml : un pod ne peut pas démarrer sans son image.
+    - import_tasks: tasks/images.yml
+
+    - import_tasks: tasks/app.yml
+
+  # Un HANDLER est une tâche qui ne tourne que si une autre l'appelle avec
+  # "notify", et seulement si cette autre tâche a changé quelque chose.
+  handlers:
+    - name: Redémarrer k3s
+      # Équivalent de "sudo systemctl restart k3s". Les conteneurs de l'app
+      # continuent de tourner pendant ce temps : seul k3s redémarre.
+      ansible.builtin.service:
+        name: k3s
+        state: restarted
+      # Inutile à la première installation : k3s vient de démarrer, avec la bonne
+      # configuration. (Vide = k3s n'était pas installé avant ce passage.)
+      when: k3s_installe.stdout | default('') | length > 0

@@ -1,0 +1,47 @@
+---
+# =============================================================================
+# Étape 8B : construire les images et les apporter à k3s
+# =============================================================================
+#
+# Fait automatiquement ce qu'on a tapé à la main aux étapes 4A, 5A et 7A :
+#   docker build -t testk3s-back:1.1 /app/back
+#   docker save testk3s-back:1.1 | sudo k3s ctr images import -
+#
+# La règle : on ne construit que si k3s n'a pas encore ce TAG. Une image est
+# figée : un nouveau code demande un nouveau tag.
+#
+# Pour déployer une nouvelle version du back :
+#   1. modifier le code ;
+#   2. changer le tag dans manifestes/back-deployment.yaml (1.1 -> 1.2) ;
+#   3. vagrant provision.
+# Si on oublie le point 2, rien n'est construit ni déployé.
+# -----------------------------------------------------------------------------
+
+- name: Lister les images que k3s possède déjà
+  # -q : seulement les noms, un par ligne.
+  ansible.builtin.command:
+    cmd: k3s ctr images ls -q
+  register: images_k3s
+  changed_when: false   # simple lecture
+
+- name: Construire les images absentes de k3s
+  ansible.builtin.command:
+    cmd: docker build -t {{ item.image }} /app/{{ item.nom }}
+  # "loop" répète la tâche pour chaque élément de la liste "images", définie
+  # dans playbook.yml. "item" est l'élément en cours : le back, puis le front.
+  loop: "{{ images }}"
+  # La condition est testée pour chaque élément. "docker.io/library/" est le
+  # préfixe que k3s ajoute à un nom d'image sans registre.
+  when: "'docker.io/library/' ~ item.image not in images_k3s.stdout_lines"
+
+- name: Importer dans k3s les images construites
+  # "shell" et non "command" : seul un shell comprend le "|".
+  # "pipefail" : sans lui, seul le résultat de la DERNIÈRE commande compte, et un
+  # échec de "docker save" pourrait passer inaperçu.
+  ansible.builtin.shell:
+    cmd: |
+      set -o pipefail
+      docker save {{ item.image }} | k3s ctr images import -
+    executable: /bin/bash   # le shell par défaut (sh) n'a pas toujours pipefail
+  loop: "{{ images }}"
+  when: "'docker.io/library/' ~ item.image not in images_k3s.stdout_lines"

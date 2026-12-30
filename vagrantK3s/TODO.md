@@ -689,6 +689,81 @@ Vérifié : retour à la 1.0, puis 1.1 remise avec `apply`. Back à 3/3 en 1.1, 
 | La réponse reste sans `1.1` après le déploiement | Image construite avant la modification du code : comparer avec `grep`, refaire 7A |
 | `undo` ramène une version en panne | Mauvaise révision choisie : vérifier avec `--revision=<N>` |
 
+## Étape 8 : tout automatiser avec Ansible
+
+Trois parties, avec un arrêt après chacune :
+
+- [x] 8A : k3s et le kubeconfig (`ansible/tasks/k3s.yml`, `ansible/tasks/kubeconfig.yml`)
+- [ ] 8B : les images et l'app (`ansible/tasks/images.yml`, `ansible/tasks/app.yml`)
+- [ ] 8C : la preuve, en repartant du snapshot `avant-k3s`
+
+But : `vagrant provision` refait seul les étapes 2 à 7, et ne change rien quand tout est déjà en place.
+
+### 8A. k3s et le kubeconfig
+
+| Mot Ansible | Rôle | Exemple |
+| --- | --- | --- |
+| **Idempotence** | Relancer ne change que ce qui n'est pas dans l'état voulu | `changed=0` au deuxième passage |
+| `register` | Garder le résultat d'une tâche | La version de k3s installée |
+| `when` | Faire la tâche seulement si la condition est vraie | Installer k3s s'il est absent |
+| `changed_when` | Dire si la tâche a modifié quelque chose | `false` pour une simple lecture |
+| `notify` et **handler** | Réagir à un changement, et seulement dans ce cas | Redémarrer k3s si sa configuration a changé |
+
+Sous Windows, depuis `vagrantK3s/` :
+
+```powershell
+vagrant snapshot save avant-ansible      # filet de sécurité
+vagrant provision                        # 1er passage : configuration recopiée, k3s redémarré
+vagrant provision                        # 2e passage : changed=0 attendu
+
+$env:KUBECONFIG = "$PWD\kubeconfig\config"
+kubectl config current-context           # testk3s
+kubectl get nodes                        # Ready
+git status                               # kubeconfig/ ne doit PAS apparaître
+```
+
+- Au premier passage, la configuration est recopiée parce qu'un commentaire de `k3s/config.yaml` avait changé
+  depuis l'étape 2. Ansible compare le contenu entier du fichier : il ne sait pas que c'est un commentaire.
+- `kubeconfig/config` est désormais écrit par Ansible : après une réinstallation de k3s, `vagrant provision` remplace
+  les parties A et B de l'étape 3.
+- Ce qui compte n'est pas que le fichier **existe**, mais que son **contenu** soit identique. Il existait déjà avant le
+  premier passage, et il a quand même été recopié.
+
+Vérifié : deux passages lancés par l'utilisateur. Configuration recopiée et k3s redémarré au premier seulement ;
+kubeconfig généré utilisable depuis Windows, node `Ready`.
+
+### 8B. Les images et l'app
+
+| Mot Ansible | Rôle | Exemple |
+| --- | --- | --- |
+| `loop` et `item` | Répéter une tâche pour chaque élément d'une liste | Le back, puis le front |
+| `command` ou `shell` | `command` lance un programme ; `shell` comprend aussi le `\|` | `docker save ... \| k3s ctr images import -` |
+| `until`, `retries` | Réessayer jusqu'à ce que ce soit bon | Attendre que l'app réponde |
+
+```powershell
+vagrant provision                             # changed=0 : tout est déjà en place
+
+kubectl scale deployment/back --replicas=1    # créer un écart à la main
+kubectl get deployments                       # back 1/1
+vagrant provision                             # "Appliquer les manifestes" : changed
+kubectl get deployments                       # back 3/3
+```
+
+- L'image à construire est lue dans le manifeste. Nouvelle version : modifier le code, changer le tag dans le
+  manifeste, puis `vagrant provision`.
+- Qui corrige quoi : un **pod supprimé** est remplacé par Kubernetes, tout seul. Un **Deployment modifié à la main**
+  reste modifié jusqu'au prochain `apply`, car c'est l'état voulu lui-même qui a changé.
+
+### Si ça bloque
+
+| Symptôme | Cause probable |
+| --- | --- |
+| `FAILED - RETRYING` sur « Attendre que le node soit prêt » | Normal pendant un démarrage ; sinon `journalctl -u k3s` dans la VM |
+| Une tâche est `failed` avec `censored` | `no_log` cache le détail : retirer cette ligne le temps de chercher, puis la remettre |
+| `changed` à chaque passage | Tâche non idempotente : lire son nom dans la sortie |
+| Échec sur « Attendre que tous les pods soient prêts » | Nouvelle version en panne : méthode de l'étape 6 |
+| Code modifié, mais ancienne réponse | Tag non changé dans le manifeste : rien n'a été construit |
+
 ## Commandes kubectl
 
 Presque toutes les commandes ont la même forme :
@@ -790,4 +865,4 @@ PC Windows (machine physique)
   pods de toutes les applications sur les nodes disponibles. On sépare les applications par namespace.
 - Notre node s'appelle `testk3s` car k3s a repris le hostname de la VM (`config.vm.hostname`).
 
-**Reprise : étape 8, tout automatiser avec Ansible.**
+**Reprise : étape 8B, lancer `vagrant provision`, puis créer un écart et relancer.**

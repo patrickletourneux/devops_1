@@ -1,0 +1,97 @@
+---
+# =============================================================================
+# Étape 8A : installer k3s
+# =============================================================================
+#
+# Fait automatiquement ce qu'on a tapé à la main à l'étape 2 :
+#   sudo mkdir -p /etc/rancher/k3s
+#   sudo cp /vagrant/k3s/config.yaml /etc/rancher/k3s/config.yaml
+#   curl -sfL https://get.k3s.io -o install-k3s.sh
+#   sudo INSTALL_K3S_VERSION='v1.37.4+k3s1' sh install-k3s.sh
+#
+# La différence avec un simple script : l'IDEMPOTENCE. On peut relancer ce
+# fichier autant de fois qu'on veut, il ne fait que ce qui manque. Comme un
+# manifeste Kubernetes, il décrit un état voulu ("k3s est installé dans cette
+# version") plutôt qu'une action ("installe k3s").
+#
+# Ansible affiche chaque tâche comme :
+#   - "ok"       : déjà dans l'état voulu, rien n'a été fait ;
+#   - "changed"  : quelque chose a été modifié ;
+#   - "skipping" : tâche ignorée, car sa condition "when" est fausse.
+# -----------------------------------------------------------------------------
+
+# --- 1. Les réglages, AVANT l'installation : k3s les lit à son démarrage ------
+
+- name: Créer le dossier de configuration de k3s
+  ansible.builtin.file:
+    path: /etc/rancher/k3s
+    state: directory
+    mode: "0755"
+
+- name: Copier la configuration de k3s
+  # Le module "copy" compare d'abord les deux fichiers : s'ils sont identiques,
+  # il ne fait rien ("ok"). Un "cp" recopierait à chaque fois.
+  ansible.builtin.copy:
+    src: /vagrant/k3s/config.yaml
+    dest: /etc/rancher/k3s/config.yaml
+    mode: "0644"
+  # "notify" : SI cette tâche est "changed", appeler le handler de ce nom
+  # (défini à la fin de playbook.yml). k3s ne relit sa configuration qu'au
+  # démarrage : il faut donc le redémarrer, mais seulement si elle a changé.
+  notify: Redémarrer k3s
+
+# --- 2. L'installation, seulement si nécessaire -------------------------------
+
+- name: Lire la version de k3s installée
+  ansible.builtin.command:
+    cmd: k3s --version
+  # "register" range le résultat dans une variable, utilisée plus bas.
+  register: k3s_installe
+  # Lire ne modifie rien : sans cette ligne, "command" dirait toujours "changed".
+  changed_when: false
+  # Si k3s n'est pas installé, la commande n'existe pas. Ce n'est pas une
+  # erreur, c'est une information : on continue.
+  failed_when: false
+
+# Un "block" regroupe des tâches qui partagent la même condition "when".
+- name: Installer k3s
+  # Vrai dans deux cas : k3s est absent, ou installé dans une autre version.
+  # k3s_version est définie dans playbook.yml.
+  when: k3s_version not in k3s_installe.stdout | default('')
+  block:
+    - name: Télécharger le script d'installation de k3s
+      ansible.builtin.get_url:
+        url: https://get.k3s.io
+        dest: /root/install-k3s.sh
+        mode: "0700"
+        force: true   # reprendre la dernière version du script
+
+    - name: Lancer le script d'installation de k3s
+      # Le script installe k3s, crée le service Linux et le démarre.
+      ansible.builtin.command:
+        cmd: sh /root/install-k3s.sh
+      environment:
+        INSTALL_K3S_VERSION: "{{ k3s_version }}"
+      # On n'arrive ici que s'il fallait installer : c'est toujours un changement.
+      changed_when: true
+
+# --- 3. Vérifier que le cluster est prêt --------------------------------------
+
+- name: Redémarrer k3s maintenant si sa configuration a changé
+  # Normalement, les handlers attendent la fin du playbook. On les lance ici,
+  # car la suite a besoin d'un k3s qui tourne avec la bonne configuration.
+  ansible.builtin.meta: flush_handlers
+
+- name: Attendre que le node soit prêt
+  # Équivalent de "kubectl get nodes" relancé jusqu'à voir "Ready".
+  # Après un démarrage, l'API ne répond pas tout de suite, et le node n'existe
+  # pas encore : la commande échoue, et on réessaie.
+  ansible.builtin.command:
+    cmd: >-
+      k3s kubectl wait --for=condition=Ready
+      node/{{ ansible_facts['hostname'] }} --timeout=10s
+  register: attente_node
+  until: attente_node.rc == 0   # réessayer jusqu'à ce que la commande réussisse
+  retries: 30                   # au plus 30 fois...
+  delay: 5                      # ...avec 5 secondes entre deux essais
+  changed_when: false

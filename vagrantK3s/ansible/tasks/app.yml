@@ -1,0 +1,40 @@
+---
+# =============================================================================
+# Étape 8B : déployer l'app et vérifier qu'elle répond
+# =============================================================================
+#
+# Fait automatiquement ce qu'on a tapé à la main aux étapes 4 à 7 :
+#   kubectl apply -f manifestes/
+#   kubectl rollout status deployment/back
+#   curl.exe http://192.168.56.12/api/
+#
+# Qui fait quoi : Ansible ne crée aucun pod. Il donne les manifestes à
+# Kubernetes, qui se charge du reste, puis il attend le résultat.
+# -----------------------------------------------------------------------------
+
+- name: Appliquer les manifestes
+  ansible.builtin.command:
+    cmd: k3s kubectl apply -f /vagrant/manifestes/
+  register: manifestes
+  # kubectl écrit une ligne par objet : "created" (créé), "configured" (modifié)
+  # ou "unchanged" (déjà conforme). On traduit cela pour Ansible.
+  changed_when: "'created' in manifestes.stdout or 'configured' in manifestes.stdout"
+
+- name: Attendre que tous les pods soient prêts
+  # "apply" rend la main tout de suite, avant que les pods soient prêts.
+  # Si une version est en panne, on s'arrête ici, en échec, après 5 minutes.
+  ansible.builtin.command:
+    cmd: k3s kubectl rollout status deployment/{{ item.nom }} --timeout=300s
+  loop: "{{ images }}"
+  changed_when: false
+
+- name: Vérifier que l'app répond
+  # Le module "uri" est le "curl" d'Ansible. L'appel suit le trajet complet :
+  # Service front -> nginx -> Service back -> Express.
+  ansible.builtin.uri:
+    url: "http://{{ k3s_ip }}/api/"
+    return_content: true
+  register: reponse
+  until: "'hello i am backend' in reponse.content | default('')"
+  retries: 12
+  delay: 5
