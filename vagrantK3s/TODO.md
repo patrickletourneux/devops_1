@@ -16,9 +16,10 @@ Vue d'ensemble des outils : [SCHEMA.md](SCHEMA.md).
 - [x] Étape 7 : nouvelle version et retour en arrière
 - [x] Étape 8 : tout automatiser avec Ansible
 - [x] Étape 9 : empaqueter l'app avec Helm
+- [ ] Étape 10 : construire et déployer avec Jenkins
 
-Ensuite, selon l'envie : Ingress, registre d'images, ConfigMap et Secret, volumes,
-Prometheus/Grafana, CI/CD, deuxième node.
+Ensuite, selon l'envie : registre d'images, ConfigMap et Secret, Ingress, volumes,
+Prometheus/Grafana, deuxième node.
 
 Deuxième node : créer une VM `testk3s2`, y installer k3s en mode **agent** pour qu'elle rejoigne
 `testk3s` (adresse du server et token, qui est un secret), puis l'éteindre et regarder les pods repartir
@@ -962,6 +963,96 @@ helm history app
 
 Vérifié : app déployée par Ansible avec Helm, front ramené de 4 à 2 pods, `manifestes/` supprimé, `/api/` répond.
 
+## Étape 10 : construire et déployer avec Jenkins
+
+**À faire.** Cinq parties, avec un arrêt après chacune. Les fichiers et les commandes exactes seront écrits au début de
+chaque partie.
+
+- [ ] 10A : lancer Jenkins dans la VM et découvrir l'interface
+- [ ] 10B : un premier `Jenkinsfile`, qui vérifie le chart et construit les images
+- [ ] 10C : trois pannes de build à diagnostiquer
+- [ ] 10D : déployer dans k3s avec Helm, depuis Jenkins
+- [ ] 10E : une mini-évolution faite par l'utilisateur, un test du back
+
+But : savoir lire une chaîne Jenkins existante, trouver pourquoi un build échoue, et y faire une petite modification
+sans risque. C'est ce que demande la maintenance d'une application.
+
+Jenkins est un serveur qui lance des commandes à notre place quand le code change. Ces commandes sont déjà connues :
+`docker build`, `helm upgrade`...
+
+| Mot | Définition | Parallèle déjà vu |
+| --- | --- | --- |
+| **Jenkinsfile** | Le fichier qui décrit la chaîne, rangé dans Git | `playbook.yml` |
+| **Job / pipeline** | La chaîne, vue dans Jenkins | Le playbook |
+| **Build** | Une exécution, avec un numéro et ses logs | Un `vagrant provision` |
+| **Stage / step** | Une étape / une commande | Un fichier de tâches / une tâche |
+| **Agent** | La machine qui exécute | La VM |
+| **Credentials** | Les mots de passe et clés, gardés par Jenkins | Le kubeconfig |
+
+Ansible décrit un **état voulu** ; Jenkins **enchaîne des actions**, et s'arrête normalement à la première qui échoue.
+
+### Choix proposés, à confirmer avant la 10A
+
+| Sujet | Choix | Raison |
+| --- | --- | --- |
+| Emplacement | Conteneur Docker dans la VM `testk3s`, port 8080 | Rien à installer sous Windows, facile à supprimer |
+| Mémoire de la VM | 6 Go au lieu de 4 | Jenkins s'ajoute à k3s et à Docker |
+| Construction des images | Jenkins pilote le Docker de la VM | Simple, mais lui donne presque tous les droits sur la VM : en entreprise, on isole davantage |
+| Style du Jenkinsfile | Déclaratif (`pipeline { ... }`) | Le plus courant ; à revoir si l'application du travail utilise `node { ... }` |
+| Déclenchement | À la main, puis Jenkins interroge Git régulièrement | GitHub ne peut pas appeler une VM privée (pas de webhook) |
+
+### 10A. Lancer Jenkins
+
+- [ ] Prendre un snapshot `avant-jenkins`, puis passer la VM à 6 Go (`Vagrantfile`, `vagrant reload`)
+- [ ] Lancer Jenkins, avec un volume pour garder ses données
+- [ ] Ouvrir `http://192.168.56.12:8080` et créer le compte administrateur
+- [ ] Créer un job très simple, le lancer, et lire ses logs (**Console Output**)
+- [ ] Recréer le conteneur, et vérifier que le job est toujours là
+
+### 10B. Un premier Jenkinsfile
+
+- [ ] Donner à Jenkins l'accès au dépôt Git (un **credential** si le dépôt est privé)
+- [ ] Écrire le `Jenkinsfile` : récupérer le code, `helm lint`, construire le back et le front
+- [ ] Lancer le build, et repérer chaque stage dans les logs
+- [ ] Faire démarrer un build après un `git push`
+
+Jenkins lit le code dans **Git**, pas sur le PC : une modification ni committée ni poussée n'existe pas pour lui.
+
+### 10C. Trois pannes de build
+
+Comme à l'étape 6 : l'agent casse, l'utilisateur enquête, et la solution vient après.
+
+| Question | Où regarder |
+| --- | --- |
+| Quel stage a échoué ? | La vue des stages du build |
+| Quelle commande, et avec quel message ? | **Console Output** : chercher la **première** erreur, pas la dernière ligne |
+| Qu'est-ce qui a changé depuis le dernier build réussi ? | **Changes**, et l'historique Git |
+| Est-ce le code, la chaîne ou la machine ? | Relancer la même commande à la main dans la VM |
+
+- [ ] Panne 1
+- [ ] Panne 2
+- [ ] Panne 3
+
+### 10D. Déployer depuis Jenkins
+
+- [ ] Importer les images dans k3s, puis lancer `helm upgrade`
+- [ ] Donner à Jenkins l'accès au cluster avec un credential : jamais de kubeconfig dans Git ni dans les logs
+- [ ] Attendre que les pods soient prêts : un build vert doit vouloir dire « l'app marche » (voir la 9C)
+- [ ] Livrer la version 1.2 du back par un `git push` (l'exercice facultatif de la 9D)
+- [ ] Revenir en arrière, avec `helm rollback` puis `git revert`
+
+À décider à ce moment-là : Ansible et Jenkins sauraient tous les deux déployer l'app. Il faudra choisir qui le fait ;
+par exemple, Ansible prépare la machine et Jenkins livre l'app.
+
+### 10E. Mini-évolution : tester le back
+
+L'utilisateur écrit, l'agent relit.
+
+- [ ] Ajouter un stage qui démarre l'image du back, l'appelle, et échoue si la réponse est mauvaise
+- [ ] Le placer **avant** le déploiement
+- [ ] Livrer exprès un back cassé : le build doit échouer, et l'app continuer à répondre
+- [ ] Nettoyer le conteneur de test, même en cas d'échec (`post { always { ... } }`)
+
 ## Commandes kubectl
 
 Presque toutes les commandes ont la même forme :
@@ -1063,6 +1154,6 @@ PC Windows (machine physique)
   pods de toutes les applications sur les nodes disponibles. On sépare les applications par namespace.
 - Notre node s'appelle `testk3s` car k3s a repris le hostname de la VM (`config.vm.hostname`).
 
-**Reprise : les 9 étapes sont terminées. Choisir la suite dans la liste sous « Avancement ».** L'app est déployée par
-Ansible avec Helm (révision 5, back 3/3 en 1.1, front 2/2). Exercice facultatif restant : la version 1.2 (9D, partie 3),
-qui serait le premier essai de la construction d'une image depuis le passage à Helm.
+**Reprise : étape 10A, lancer Jenkins.** Confirmer d'abord les choix proposés (Jenkins dans la VM `testk3s`, mémoire à
+6 Go). Les étapes 1 à 9 sont terminées : l'app est déployée par Ansible avec Helm (révision 5, back 3/3 en 1.1,
+front 2/2). La version 1.2 (9D, partie 3) n'est pas faite ; elle est reprise dans la 10D.
