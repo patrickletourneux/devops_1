@@ -5,3 +5,6 @@ kubeconfig/
 
 # État interne de Vagrant (identifiant de la VM, clé SSH)
 .vagrant/
+
+# Les manifestes produits par "helm template" (étape 9) : un résultat, pas une source
+rendu/

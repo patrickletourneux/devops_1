@@ -1,0 +1,17 @@
+---
+# =============================================================================
+# Contrôle : group_vars/all.yml et k3s/config.yaml donnent la même adresse
+# =============================================================================
+#
+# L'adresse est écrite aux deux endroits, car k3s lit son propre fichier.
+# Mieux vaut s'arrêter avant d'avoir modifié quoi que ce soit.
+#
+# "grep" cherche un texte dans un fichier, et échoue s'il ne le trouve pas :
+#   -q : ne rien afficher ; -w : mots entiers ; -F : texte simple.
+# -----------------------------------------------------------------------------
+
+- name: Vérifier l'adresse dans k3s/config.yaml
+  ansible.builtin.command:
+    cmd: >-
+      grep -qwF "node-ip: {{ k3s_ip }}" /vagrant/k3s/config.yaml
+  changed_when: false

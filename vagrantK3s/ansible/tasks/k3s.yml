@@ -56,7 +56,7 @@
 # Un "block" regroupe des tâches qui partagent la même condition "when".
 - name: Installer k3s
   # Vrai dans deux cas : k3s est absent, ou installé dans une autre version.
-  # k3s_version est définie dans playbook.yml.
+  # k3s_version est définie dans group_vars/all.yml.
   when: k3s_version not in k3s_installe.stdout | default('')
   block:
     - name: Télécharger le script d'installation de k3s

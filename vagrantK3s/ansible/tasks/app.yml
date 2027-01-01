@@ -1,31 +1,69 @@
 ---
 # =============================================================================
-# Étape 8B : déployer l'app et vérifier qu'elle répond
+# Étape 9D : déployer l'app avec Helm et vérifier qu'elle répond
 # =============================================================================
 #
-# Fait automatiquement ce qu'on a tapé à la main aux étapes 4 à 7 :
-#   kubectl apply -f manifestes/
+# Fait automatiquement ce qu'on a tapé à la main aux étapes 9B et 9C :
+#   helm upgrade app chart
 #   kubectl rollout status deployment/back
 #   curl.exe http://192.168.56.12/api/
 #
-# Qui fait quoi : Ansible ne crée aucun pod. Il donne les manifestes à
-# Kubernetes, qui se charge du reste, puis il attend le résultat.
+# Qui fait quoi : Ansible lance Helm, Helm remplit les templates et les envoie,
+# Kubernetes crée les pods.
+#
+# Pourquoi ne pas lancer "helm upgrade" à chaque fois ? Il ajoute une révision
+# même si rien n'a changé, et Helm n'en garde que 10 : les anciennes versions
+# utiles finiraient par disparaître. On regarde donc d'abord s'il y a une raison.
 # -----------------------------------------------------------------------------
 
-- name: Appliquer les manifestes
-  ansible.builtin.command:
-    cmd: k3s kubectl apply -f /vagrant/manifestes/
-  register: manifestes
-  # kubectl écrit une ligne par objet : "created" (créé), "configured" (modifié)
-  # ou "unchanged" (déjà conforme). On traduit cela pour Ansible.
-  changed_when: "'created' in manifestes.stdout or 'configured' in manifestes.stdout"
+- name: Déployer avec Helm
+  # Dit à helm quel cluster utiliser : l'équivalent de $env:KUBECONFIG sous Windows.
+  environment:
+    KUBECONFIG: /etc/rancher/k3s/k3s.yaml
+  block:
+    # Raison 1 : le chart a changé depuis le dernier déploiement.
+    - name: Lire ce que Helm a déployé la dernière fois
+      ansible.builtin.command:
+        cmd: helm get manifest app
+      register: chart_deploye
+      changed_when: false
+      failed_when: false   # la première fois, la release "app" n'existe pas
+
+    - name: Calculer ce que le chart demande maintenant
+      ansible.builtin.command:
+        cmd: helm template app /vagrant/chart
+      register: chart_voulu
+      changed_when: false
+
+    # Raison 2 : quelqu'un a modifié le cluster à la main (kubectl scale...).
+    - name: Chercher les écarts entre le chart et le cluster
+      ansible.builtin.shell:
+        cmd: |
+          set -o pipefail
+          helm template app /vagrant/chart | k3s kubectl diff -f -
+        executable: /bin/bash
+      register: ecarts
+      changed_when: false
+      # "kubectl diff" répond 0 : aucun écart ; 1 : des écarts ; plus : une erreur.
+      failed_when: ecarts.rc > 1
+
+    - name: Installer ou mettre à jour la release
+      # upgrade --install   : mettre à jour, ou installer si elle n'existe pas ;
+      # --force-conflicts   : le chart a le dernier mot. Sans cette option, Helm
+      #   s'arrête s'il trouve une valeur modifiée par un autre outil que lui.
+      ansible.builtin.command:
+        cmd: helm upgrade --install app /vagrant/chart --force-conflicts
+      when: chart_voulu.stdout | trim != chart_deploye.stdout | trim or ecarts.rc == 1
+      changed_when: true   # on n'arrive ici que s'il y avait une raison
 
 - name: Attendre que tous les pods soient prêts
-  # "apply" rend la main tout de suite, avant que les pods soient prêts.
+  # Helm rend la main avant que les pods soient prêts (étape 9C).
   # Si une version est en panne, on s'arrête ici, en échec, après 5 minutes.
   ansible.builtin.command:
-    cmd: k3s kubectl rollout status deployment/{{ item.nom }} --timeout=300s
-  loop: "{{ images }}"
+    cmd: k3s kubectl rollout status deployment/{{ item }} --timeout=300s
+  loop:
+    - back
+    - front
   changed_when: false
 
 - name: Vérifier que l'app répond

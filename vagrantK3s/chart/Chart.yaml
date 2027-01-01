@@ -1,0 +1,18 @@
+# =============================================================================
+# La carte d'identité du chart
+# =============================================================================
+#
+# Un CHART est un dossier qui décrit une app pour Helm :
+#   Chart.yaml    ce fichier : le nom et la version du chart ;
+#   values.yaml   les valeurs qui changent (images, nombre de pods) ;
+#   templates/    les manifestes, avec des trous à la place de ces valeurs.
+#
+# Helm remplit les trous, puis envoie le résultat à Kubernetes.
+# -----------------------------------------------------------------------------
+apiVersion: v2        # le format des charts (v2 depuis Helm 3)
+name: testk3s-app
+description: L'app de démonstration, front nginx et back Express
+
+# La version du CHART, pas celle de l'app : à augmenter quand on modifie les
+# templates. Les versions du front et du back sont dans values.yaml.
+version: 0.1.0

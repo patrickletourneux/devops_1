@@ -2,7 +2,10 @@
 # Deployment du back : "il doit toujours y avoir N pods du back"
 # =============================================================================
 #
-# Ce fichier est un MANIFESTE : il décrit l'état VOULU, pas des commandes.
+# Ce fichier est le TEMPLATE d'un manifeste : Helm remplit les trous, entre
+# doubles accolades, avec les valeurs de values.yaml.
+#
+# Un MANIFESTE décrit l'état VOULU, pas des commandes.
 #   - "docker run" dit    : "lance ce conteneur" (une action, une fois) ;
 #   - un manifeste dit    : "il doit y avoir 1 pod du back" (une règle).
 # Kubernetes compare sans arrêt la règle à la réalité, et corrige les écarts.
@@ -17,10 +20,8 @@
 #       └── Pod      fait tourner le conteneur ; créé par le ReplicaSet
 #
 # Commandes (sous Windows, depuis vagrantK3s/, avec $env:KUBECONFIG défini) :
-#   kubectl apply -f manifestes/back-deployment.yaml     crée ou met à jour
 #   kubectl get deployment,replicaset,pod -l app=back    voir les trois objets
 #   kubectl logs deployment/back                         messages de l'app
-#   kubectl delete -f manifestes/back-deployment.yaml    supprime le tout
 # -----------------------------------------------------------------------------
 
 # Les quatre rubriques de presque tous les manifestes :
@@ -38,12 +39,13 @@ metadata:
     # Une annotation est une note attachée à l'objet. Contrairement à un label,
     # elle ne sert pas à le retrouver. Celle-ci s'affiche dans l'historique :
     #   kubectl rollout history deployment/back
-    # À mettre à jour à la main, en même temps que l'image.
-    kubernetes.io/change-cause: "back 1.1 : une ligne de log par requête"
+    # À mettre à jour dans values.yaml, en même temps que l'image. "quote" ajoute
+    # des guillemets : nécessaire, car la note contient un ":".
+    kubernetes.io/change-cause: {{ .Values.back.note | quote }}
 
 spec:
   # Combien de pods identiques.
-  replicas: 3
+  replicas: {{ .Values.back.replicas }}
 
   # Comment le Deployment reconnaît SES pods : par leur label, pas par leur nom.
   # Doit correspondre à template.metadata.labels plus bas, sinon Kubernetes
@@ -79,9 +81,9 @@ spec:
       containers:     # une liste : un pod peut contenir plusieurs conteneurs
         - name: back
 
-          # L'image importée dans k3s à l'étape 7A (la 1.0 l'a été à l'étape 4A).
-          # Changer ce tag, puis refaire "apply", c'est déployer une version.
-          image: testk3s-back:1.1
+          # L'image, déjà importée dans k3s. Changer son tag dans values.yaml, puis
+          # lancer "vagrant provision", c'est déployer une version.
+          image: {{ .Values.back.image }}
 
           # IfNotPresent : ne télécharger l'image que si k3s ne l'a pas déjà.
           # C'est déjà le comportement par défaut avec un tag comme "1.1",

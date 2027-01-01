@@ -16,7 +16,6 @@
 # Parallèle Compose : ce fichier remplace ports: "80:80" du service "front:".
 #
 # Commandes (sous Windows, depuis vagrantK3s/, avec $env:KUBECONFIG défini) :
-#   kubectl apply -f manifestes/front-service.yaml
 #   kubectl get service
 # Puis ouvrir http://192.168.56.12 dans le navigateur.
 # -----------------------------------------------------------------------------

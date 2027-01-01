@@ -1,0 +1,22 @@
+# =============================================================================
+# Les valeurs de l'app : le SEUL fichier à modifier pour changer de version
+# =============================================================================
+#
+# Une valeur écrite ici remplit un trou dans templates/ :
+#   back.image   ->   {{ .Values.back.image }}
+#
+# Ansible le lit aussi, pour savoir quelles images construire.
+#
+# Parallèle Compose : le fichier .env, dont les valeurs remplacent les ${...} de
+# docker-compose.yml.
+# -----------------------------------------------------------------------------
+
+back:
+  image: testk3s-back:1.1
+  replicas: 3
+  # Note affichée par "kubectl rollout history deployment/back"
+  note: "back 1.1 : une ligne de log par requête"
+
+front:
+  image: testk3s-front:1.0
+  replicas: 2

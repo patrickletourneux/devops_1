@@ -13,8 +13,9 @@ suivre le déploiement avec Freelens, et surtout **comprendre** chaque étape.
 - [x] Étape 6 : casser et dépanner
 - [x] Étape 7 : nouvelle version et retour en arrière
 - [x] Étape 8 : tout automatiser avec Ansible
+- [x] Étape 9 : empaqueter l'app avec Helm
 
-Ensuite, selon l'envie : Ingress, registre d'images, ConfigMap et Secret, volumes, Helm,
+Ensuite, selon l'envie : Ingress, registre d'images, ConfigMap et Secret, volumes,
 Prometheus/Grafana, CI/CD, deuxième node.
 
 Deuxième node : créer une VM `testk3s2`, y installer k3s en mode **agent** pour qu'elle rejoigne
@@ -749,8 +750,7 @@ vagrant provision                             # "Appliquer les manifestes" : cha
 kubectl get deployments                       # back 3/3
 ```
 
-- L'image à construire est lue dans le manifeste. Nouvelle version : modifier le code, changer le tag dans le
-  manifeste, puis `vagrant provision`.
+- Depuis la 9D, l'app est déployée avec Helm, et le tag est dans `chart/values.yaml`.
 - Qui corrige quoi : un **pod supprimé** est remplacé par Kubernetes, tout seul. Un **Deployment modifié à la main**
   reste modifié jusqu'au prochain `apply`, car c'est l'état voulu lui-même qui a changé.
 
@@ -804,7 +804,161 @@ reconstruit au second. Back à 3/3, front à 2/2, `/api/` répond, Freelens reco
 | `changed` à chaque passage | Tâche non idempotente : lire son nom dans la sortie |
 | Échec sur « Attendre que tous les pods soient prêts » | Nouvelle version en panne : méthode de l'étape 6 |
 | Freelens : `certificate signed by unknown authority`, alors que `kubectl` marche | Freelens garde l'ancien certificat en mémoire : le quitter **complètement** (icône près de l'horloge), puis le rouvrir |
-| Code modifié, mais ancienne réponse | Tag non changé dans le manifeste : rien n'a été construit |
+| Échec sur « Vérifier l'adresse » | Adresse différente entre `group_vars/all.yml` et `k3s/config.yaml` |
+| Code modifié, mais ancienne réponse | Tag non changé : rien n'a été construit |
+
+## Étape 9 : empaqueter l'app avec Helm
+
+Quatre parties, avec un arrêt après chacune :
+
+- [x] 9A : écrire le chart et regarder ce qu'il produit, sans toucher au cluster (`chart/`)
+- [x] 9B : confier l'app à Helm
+- [x] 9C : nouvelle version et retour en arrière avec Helm
+- [x] 9D : Ansible utilise Helm, et le tag n'est plus écrit qu'à un seul endroit
+
+Le problème de départ : le tag d'une image est écrit dans le manifeste **et** dans `ansible/group_vars/all.yml`.
+
+| Mot | Définition | Parallèle Docker |
+| --- | --- | --- |
+| **Helm** | Programme client, comme kubectl : remplit des modèles, puis envoie le résultat à l'API | Aucun direct |
+| **Chart** | Le dossier qui décrit une app | Le dossier qui contient `docker-compose.yml` |
+| **Template** | Un manifeste avec des trous : `{{ .Values.back.image }}` | Les `${...}` de `docker-compose.yml` |
+| **Values** | Les valeurs qui remplissent les trous | Le fichier `.env` |
+| **Release** | Une installation d'un chart dans le cluster, avec un nom et un historique | Un projet Compose |
+
+### 9A. Le chart, sans toucher au cluster
+
+```powershell
+winget install -e --id Helm.Helm --source winget    # puis ouvrir un nouveau terminal
+$env:KUBECONFIG = "$PWD\kubeconfig\config"
+helm version
+
+helm lint chart                                     # cherche les erreurs dans le chart
+helm template app chart                             # affiche les manifestes, trous remplis
+helm template app chart --set back.replicas=5       # --set : remplacer une valeur, pour cette commande
+
+# Comparer au cluster, sans rien modifier : 4 fois "unchanged" attendu
+helm template app chart --output-dir rendu
+kubectl apply --dry-run=server -R -f rendu
+
+helm list -A                                        # une release existe déjà : celle de k3s
+```
+
+`app` est le nom de la release. `rendu/` est ignoré par Git, et peut être supprimé.
+
+`manifestes/` reste la référence pour l'instant : modifier le chart ne change encore rien au cluster.
+
+### 9B. Confier l'app à Helm
+
+Helm refuse de prendre un objet qu'il n'a pas créé : il pourrait écraser le travail d'un autre. On supprime donc l'app,
+puis Helm la recrée. Elle est coupée environ une minute ; elle ne contient aucune donnée à perdre.
+
+```powershell
+helm install app chart                       # refus attendu : lire le message
+kubectl delete -f manifestes/                # supprime les 2 Deployments et les 2 Services
+kubectl get deployments,services             # il ne reste que le Service "kubernetes"
+
+helm install app chart                       # STATUS: deployed, REVISION: 1
+kubectl rollout status deployment/back
+kubectl rollout status deployment/front
+curl.exe http://192.168.56.12/api/           # hello i am backend 1.1
+
+helm list                                    # la release "app"
+helm get manifest app                        # ce que Helm a envoyé
+kubectl get deployment back --show-labels    # app.kubernetes.io/managed-by=Helm
+```
+
+Jusqu'à la 9D, ne plus lancer `kubectl apply -f manifestes/` ni `vagrant provision` : les deux appliqueraient les anciens
+manifestes par-dessus ceux de Helm.
+
+À retenir :
+
+- Helm garde la copie des manifestes envoyés dans un **Secret** par révision (`kubectl get secrets -l owner=helm`).
+  C'est cette liste que `helm uninstall app` suit, sans avoir besoin des fichiers.
+- Les marques (`managed-by`, `meta.helm.sh/release-name`) servent à vérifier à qui appartient un objet.
+- Helm n'agit que quand on le lance. Remplacer un pod disparu reste le travail de Kubernetes.
+
+Vérifié : release `app` en révision 1, back à 3/3, front à 2/2, `/api/` répond.
+
+### 9C. Mettre à jour et revenir en arrière
+
+Une mise à jour réussie : dans `chart/values.yaml`, passer `front.replicas` de 2 à 4.
+
+```powershell
+helm upgrade app chart                       # REVISION: 2
+kubectl get deployments                      # front 4/4, back non touché
+helm history app
+```
+
+Une mauvaise version : dans `chart/values.yaml`, passer `back.image` à `testk3s-back:1.2`, qui n'existe pas.
+
+```powershell
+helm upgrade app chart                       # REVISION: 3, STATUS: deployed... vraiment ?
+kubectl get pods -l app=back                 # 3 anciens pods Running, 1 nouveau en échec
+curl.exe http://192.168.56.12/api/           # l'app répond encore
+helm history app
+
+helm rollback app 2                          # revenir à la révision 2
+kubectl rollout status deployment/back
+kubectl get deployments                      # back 3/3, front 4/4
+helm history app                             # une révision 4 : "Rollback to 2"
+```
+
+Le retour en arrière ne modifie pas les fichiers : remettre `back.image` à `testk3s-back:1.1` dans `values.yaml`.
+
+- `STATUS: deployed` veut dire « Kubernetes a accepté les manifestes », pas « l'app marche ». L'option `--wait` attend
+  que les pods soient prêts, et signale un échec sinon.
+- `kubectl rollout undo` ramène **un** Deployment ; `helm rollback` ramène **toute l'app**, Services compris.
+- Éviter `--set` avec `upgrade` : la valeur n'est écrite dans aucun fichier, et on ne sait plus d'où elle vient.
+
+Vérifié : mauvaise version annulée par `helm rollback app 2` (révision 4), back à 3/3 en 1.1, `/api/` répond.
+
+### 9D. Ansible lance Helm
+
+| Fichier | Contient | Lu par |
+| --- | --- | --- |
+| `ansible/group_vars/all.yml` | La machine : versions de k3s et de Helm, adresse | Ansible |
+| `chart/values.yaml` | L'app : images, nombre de pods | Helm, et Ansible pour construire les images |
+
+**1. Mettre le cluster en accord avec les fichiers**
+
+```powershell
+vagrant provision                        # helm installé dans la VM, front ramené de 4 à 2 pods
+vagrant provision                        # changed=0
+helm history app                         # une seule révision de plus
+```
+
+**2. Supprimer l'ancienne source**, une fois les deux passages réussis. Les explications sont maintenant dans
+`chart/templates/`, et Git garde l'ancienne version.
+
+```powershell
+git rm -r manifestes
+```
+
+**3. Facultatif, pas encore fait : une version 1.2, avec un seul tag à changer**
+
+Dans `../vagrantDockerCompose/back/index.js`, répondre `hello i am backend 1.2`. Dans `chart/values.yaml`, passer
+`back.image` à `testk3s-back:1.2` et adapter `note`. Puis :
+
+```powershell
+vagrant provision                        # image construite, importée, déployée
+curl.exe http://192.168.56.12/api/       # hello i am backend 1.2
+helm history app
+```
+
+À retenir :
+
+- Ansible ne lance `helm upgrade` que s'il y a une raison : chart modifié, ou cluster modifié à la main. Sinon,
+  l'historique se remplirait de révisions identiques (Helm n'en garde que 10).
+- `--force-conflicts` : après un `kubectl scale`, `helm upgrade` s'arrête sur un conflit, car un autre outil a changé la
+  valeur. Cette option donne le dernier mot au chart. À la main aussi :
+  `helm upgrade app chart --force-conflicts`.
+- Les pannes de l'étape 6 ne se rejouent plus telles quelles : `manifestes/` n'existe plus, et plusieurs visent l'image
+  `1.0`.
+- Le snapshot `avant-ansible` contient une app installée sans Helm : après y être revenu, la supprimer avec
+  `kubectl delete deployment,service back front` avant `vagrant provision`.
+
+Vérifié : app déployée par Ansible avec Helm, front ramené de 4 à 2 pods, `manifestes/` supprimé, `/api/` répond.
 
 ## Commandes kubectl
 
@@ -907,4 +1061,6 @@ PC Windows (machine physique)
   pods de toutes les applications sur les nodes disponibles. On sépare les applications par namespace.
 - Notre node s'appelle `testk3s` car k3s a repris le hostname de la VM (`config.vm.hostname`).
 
-**Reprise : les 8 étapes sont terminées. Choisir la suite dans la liste sous « Avancement ».**
+**Reprise : les 9 étapes sont terminées. Choisir la suite dans la liste sous « Avancement ».** L'app est déployée par
+Ansible avec Helm (révision 5, back 3/3 en 1.1, front 2/2). Exercice facultatif restant : la version 1.2 (9D, partie 3),
+qui serait le premier essai de la construction d'une image depuis le passage à Helm.

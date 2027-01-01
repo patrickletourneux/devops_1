@@ -1,5 +1,5 @@
 # =============================================================================
-# Deployment du front : "il doit toujours y avoir 2 pods du front"
+# Deployment du front : "il doit toujours y avoir N pods du front"
 # =============================================================================
 #
 # Même structure que back-deployment.yaml, qui explique chaque rubrique. Ici,
@@ -18,11 +18,10 @@
 # Pas de "depends_on" : Kubernetes n'a pas d'équivalent direct. nginx cherche le
 # nom "back" à son démarrage, et s'arrête s'il ne le trouve pas. Kubernetes le
 # relance alors, encore et encore (état CrashLoopBackOff), jusqu'à ce que le
-# Service "back" existe. L'ordre des "apply" n'est donc pas critique : l'app
+# Service "back" existe. L'ordre de création n'est donc pas critique : l'app
 # finit par démarrer.
 #
 # Commandes (sous Windows, depuis vagrantK3s/, avec $env:KUBECONFIG défini) :
-#   kubectl apply -f manifestes/front-deployment.yaml
 #   kubectl get deployment,replicaset,pod -l app=front
 #   kubectl logs deployment/front
 # -----------------------------------------------------------------------------
@@ -36,9 +35,9 @@ metadata:
     app: front        # simple rangement du Deployment : ne sert à aucun lien
 
 spec:
-  # Deux pods identiques : si l'un disparaît, l'autre répond pendant que le
-  # remplaçant démarre. Le nombre est indépendant de celui du back (3).
-  replicas: 2
+  # Plusieurs pods identiques : si l'un disparaît, l'autre répond pendant que le
+  # remplaçant démarre. Le nombre est indépendant de celui du back.
+  replicas: {{ .Values.front.replicas }}
 
   # "front" et non "back" : c'est ce label qui sépare les deux applications.
   selector:
@@ -56,8 +55,8 @@ spec:
       containers:
         - name: front
 
-          # L'image importée dans k3s à l'étape 5A.
-          image: testk3s-front:1.0
+          # L'image, définie dans values.yaml et déjà importée dans k3s.
+          image: {{ .Values.front.image }}
           imagePullPolicy: IfNotPresent
 
           # Le port où nginx écoute ("listen 80" dans nginx.conf). Les deux pods

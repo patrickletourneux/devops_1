@@ -18,7 +18,6 @@
 #   - ports: "3000:3000", qui l'ouvre vers l'extérieur.
 #
 # Commandes (sous Windows, depuis vagrantK3s/, avec $env:KUBECONFIG défini) :
-#   kubectl apply -f manifestes/back-service.yaml
 #   kubectl get service back
 #   kubectl get endpointslices -l kubernetes.io/service-name=back
 #                        les IP des pods trouvés par le Service

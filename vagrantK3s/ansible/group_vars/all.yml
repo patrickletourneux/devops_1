@@ -1,0 +1,27 @@
+---
+# =============================================================================
+# Les variables de la MACHINE : ce qu'Ansible installe dans la VM
+# =============================================================================
+#
+# Celles de l'APP (images, nombre de pods) sont dans chart/values.yaml. Ansible
+# lit les deux fichiers (voir "vars_files" dans playbook.yml), Helm seulement le
+# sien. Chaque valeur n'est donc écrite qu'une fois, sauf l'adresse.
+#
+# Ansible charge ce fichier tout seul, grâce à son emplacement et à son nom :
+#   - group_vars/ : le dossier des variables, à côté du playbook ;
+#   - all         : pour toutes les machines (ici, une seule : testk3s).
+#
+# À ne pas confondre avec l'INVENTORY, la liste des machines à configurer :
+# Vagrant l'écrit pour nous.
+#
+# Dans les tâches, on utilise ces valeurs sous la forme {{ nom }}.
+# -----------------------------------------------------------------------------
+
+# Versions figées : même résultat aujourd'hui et dans six mois.
+k3s_version: v1.37.4+k3s1
+helm_version: v4.3.3
+
+# Adresse de la VM. Aussi dans :
+#   - k3s/config.yaml (node-ip), contrôlé par tasks/verifier.yml ;
+#   - Vagrantfile (private_network), non contrôlé.
+k3s_ip: 192.168.56.12
