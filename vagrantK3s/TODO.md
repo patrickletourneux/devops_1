@@ -3,6 +3,8 @@
 But : déployer dans Kubernetes l'app de `../vagrantDockerCompose` (front nginx + back Express),
 suivre le déploiement avec Freelens, et surtout **comprendre** chaque étape.
 
+Vue d'ensemble des outils : [SCHEMA.md](SCHEMA.md).
+
 ## Avancement
 
 - [x] Étape 1 : la VM (lancée et vérifiée par l'utilisateur)
